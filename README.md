@@ -1,0 +1,84 @@
+# Railway Lab · Phase 1
+
+Railway Lab is a manual explorer for the Tel Aviv Red Line. It loads a versioned geographic snapshot in the browser and uses Leaflet and OpenStreetMap for the map. The train slider moves a marker along the selected directional GTFS shape. The application has no backend and performs no position estimation.
+
+## Run locally
+
+Use Node.js 24 or later and npm.
+
+```sh
+npm ci
+npm test
+npm run build
+npm run dev
+```
+
+Vite serves the app on port 3000. It can also serve the production build with `npm exec vite preview`. The snapshot remains usable without an Internet connection once the application is served locally. Basemap tiles require connectivity to OpenStreetMap.
+
+Use **Full Red Line** to see the network and **Research segment** for the ten-stop journey. The active service variant determines station order, platform locations, and distance zero. Click a station or the track to inspect it. The distance slider is relative to the current view, and the inspection details use cumulative distance from the beginning of the service shape. The OSM overlay shows the mapped parallel rails and nearby platform ways at close zoom.
+
+## Data sources and versioning
+
+- The primary project provides the schema v2 SQLite release, including station translations, platform IDs, service patterns, and scheduled arrivals and departures. The release manifest pins the exact artifact and checksum. Upstream `linePaths` simplifies one shape per route to about 4 m, so the app uses the original Ministry shape points. [Upstream source and schema](https://github.com/ofermeroz/israel-lightrail-gtfs/tree/54d3cda13b513db99a5eae62c4eeb6db3ac54ff0)
+- The Ministry national GTFS ZIP provides every shape point in sequence and the original platform coordinates. Its archive timestamp agrees with the SQLite feed date, 2026-12-07 at 19:39 Israel time. The release covers 2026-12-08 to 2027-01-07. Use of the GTFS data is subject to Ministry terms. [Ministry GTFS documentation and terms](https://www.gov.il/he/pages/gtfs_general_transit_feed_specifications)
+- The regional OpenStreetMap extract published by Geofabrik has a replication timestamp of 2026-12-07 21:21:35 UTC. OSM data is © OpenStreetMap contributors and available under the ODbL. Application tiles are attributed on the map. [Geofabrik extract](https://download.geofabrik.de/asia/israel-and-palestine.html) · [OSM copyright and license](https://www.openstreetmap.org/copyright)
+
+The files under `public/data/v1` were extracted on 2026-12-08. The normalized JSON includes the full extraction timestamp, upstream commit, manifest and Ministry ZIP hash. The OSM JSON includes the URL, replication timestamp and PBF hash.
+
+| File | Contents |
+| --- | --- |
+| `routes.json` | 34 stations, 68 platforms, six service/direction patterns, raw GTFS geometry and scheduled travel-time summaries |
+| `routes.geojson` | One WGS84 LineString per observed service/direction pattern |
+| `osm.json` | OSM rail ways, platform ways, track tags, and nodes where mapped tunnel and open ways meet |
+| `comparison.json` | Per-direction offsets, flags, platform proximity checks and classified GTFS distance intervals |
+
+## Rebuild the snapshot
+
+```sh
+npm run extract -- .cache --download
+npm run validate
+```
+
+The extraction is TypeScript and runs directly in Node.js. It uses `curl` for downloads and streams the ZIP tables required for the join. To use archived inputs, put `schedule.gz`, `national.zip`, and `israel.pbf` in one directory and pass that directory to `npm run extract`. The Ministry and Geofabrik download URLs rotate, so rebuilding v1 after a feed change requires archived copies matching the pinned checksums. Extraction rejects newer artifacts instead of combining feeds. The versioned normalized snapshot is included for setup and everyday use.
+
+The script joins release trips to the original `shape_id` and release platform IDs to Ministry `stop_id`. Station IDs in the release are GTFS `stop_code`. Every station centroid is checked against the mean of its Ministry platform coordinates. Trips are grouped by route ID, direction ID, shape ID and ordered platform IDs. Travel times use scheduled arrival at the next stop minus scheduled departure at the current stop, summarized as minimum, upper median and maximum. R2 had 15 trips in one direction and one in the other in this snapshot.
+
+## Research journey
+
+This is a contiguous R1 stop sequence in the eastbound release trips, with the reverse sequence in westbound trips. It measures about 8.00 km along GTFS shape 136681. The English spellings below are from the source. Coordinates are station centroids. The app uses the platform coordinates for map markers and station distance projections.
+
+| Station | Hebrew | Station code | Latitude | Longitude | GTFS platform IDs |
+| --- | --- | ---: | ---: | ---: | --- |
+| Arlozorov | ארלוזורוב | 20711 | 32.081554 | 34.796524 | 49093, 49110 |
+| Abba Hillel | אבא הלל | 20713 | 32.082911 | 34.802729 | 49101, 49150 |
+| Bialik | ביאליק | 20715 | 32.087285 | 34.812850 | 49094, 49145 |
+| Ben Gurion | בן גוריון | 20717 | 32.091009 | 34.823592 | 49146, 49151 |
+| Aharonovich | אהרונוביץ׳ | 20719 | 32.092685 | 34.838868 | 49095, 49117 |
+| Shenkar | שנקר | 36309 | 32.092669 | 34.853254 | 49097, 49128 |
+| Shaham | שחם | 36313 | 32.091952 | 34.861300 | 49129, 49140 |
+| Beilinson | בלינסון | 36322 | 32.091462 | 34.866804 | 49107, 49141 |
+| Dankner | דנקנר | 36347 | 32.090949 | 34.872167 | 49130, 49142 |
+| Kroll | קרול | 36370 | 32.091913 | 34.877506 | 49098, 49120 |
+
+## Geographic validation
+
+The validator samples each GTFS shape every 10 m and measures horizontal offsets to the nearest OSM way tagged as Red Line. In the table, the values are ranges across both directions. Samples beyond 20 m retain their coordinates and chainage in `comparison.json`.
+
+| Service | Median GTFS → OSM | 95th percentile | Maximum |
+| --- | ---: | ---: | ---: |
+| R1 | 2.13–2.14 m | 4.09–4.10 m | 9.73–9.77 m |
+| R2 | 2.32 m | 5.20–5.23 m | 26.31–26.35 m |
+| R3 | 2.44–2.45 m | 8.48 m | 26.35–26.40 m |
+
+- Closest alignment is within a few meters along most tagged tracks, including many curves. The largest local disagreements occur on R2 and R3 near the Kiriyat Arieh terminal and the curve north from Aharonovich toward the branch. GTFS vertices can be up to about 644 m apart. Curvature describes the digitized polyline, so it cannot resolve bends between those points.
+- GTFS has direction-specific shape IDs, station platform IDs and stop order. The 95th-percentile separation of opposite GTFS shapes is 0 m to centimeter precision in every variant, even where OSM maps separate rails. The app retains GTFS service shapes as the distance reference and uses the overlay to expose the physical track separation.
+- A GTFS interval takes its level from a nearby OSM way when its sample is within 18 m, local headings differ by at most 35° modulo 180°, and no candidate with a conflicting level is within 4 m of the best match. Underground evidence is `tunnel=yes`. Open track is based on mapped light-rail geometry without tunnel or negative-layer tags. Other samples are labeled unknown. This is a 10 m sampled classification, with about 40–60 m of unknown coverage per R1 direction and roughly 299–310 m per R2/R3 direction.
+- Ten mapped transition nodes come from shared endpoints of open and `tunnel=yes` track ways. They include the western portal at Elifelet, northeastern portals on the two branches, and transitions at the short mapped tunnel east of Beilinson. The markers are drawn at the original OSM nodes for each track. Classified GTFS intervals are a horizontal map comparison and can shift relative to those markers. Tunnel depth, surveyed boundary chainage and independent verification of portal accuracy are unavailable.
+- Every scheduled platform projects to within 3.31 m of its GTFS shape. The OSM platform overlay shows nearby `railway=platform` ways. Some GTFS platforms have no nearby platform way in this extract, especially underground. The comparison reports geometric proximity to the nearest extracted platform way, which can be unrelated. Station-platform identity is derived from GTFS.
+
+## Architecture
+
+- `src/model.ts` declares data shapes and keeps coordinate order explicit. GeoJSON positions are `[longitude, latitude]`.
+- `src/track.ts` provides WGS84 ellipsoidal segment lengths, geodesic interpolation and headings via GeographicLib. Closest-track selection uses a local tangent approximation for the short segments, then evaluates the selected chainage geodesically. Curvature is signed heading change in radians per meter over a configurable window. Reversal remaps cumulative distances and level intervals.
+- `src/routes.ts` associates projected directional platforms, schedules, and the research range with a track.
+- `src/Map.tsx` and `src/main.tsx` render the map and inspection controls. The geographic engine and model can be imported without a browser or Leaflet. Future recordings can refer to the snapshot, route ID, shape ID and chainage.

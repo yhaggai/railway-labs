@@ -1,0 +1,35 @@
+{
+  "name": "railway-lab",
+  "version": "1.0.0",
+  "description": "Interactive geographic model of the Tel Aviv light rail Red Line",
+  "scripts": {
+    "test": "node --test --test-isolation=none tests/*.test.ts",
+    "dev": "vite --host 0.0.0.0 --port 3000 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "extract": "node scripts/extract.ts",
+    "validate": "node scripts/validate.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "csv-parse": "^7.0.3",
+    "geographiclib-geodesic": "^2.2.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.89.0",
+    "osm-pbf-parser": "^2.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "unzipper": "^0.12.5"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/unzipper": "^0.10.11",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
