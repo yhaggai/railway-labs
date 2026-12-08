@@ -4,6 +4,9 @@ import { LocateFixed } from 'lucide-react';
 import type { Coord, OSMData, Variant, Level } from './model.ts';
 import type { Route, Stop } from './routes.ts';
 import 'leaflet/dist/leaflet.css';
+import type { AnalyzedFix, JourneyEvent } from './journey.ts';
+import { nearestFix } from './JourneyPanel.tsx';
+import type { JourneyLayers } from './JourneyPanel.tsx';
 
 export const levelColor: Record<Level,string> = { surface:'#df464d', underground:'#7353bf', unknown:'#45576b' };
 const latLng = ([lon,lat]:Coord): L.LatLngTuple => [lat,lon];
@@ -13,6 +16,7 @@ function label(text:string) {
   return span;
 }
 type Props = {
+  gps?:AnalyzedFix[]; events?:JourneyEvent[]; gpsLayers?:JourneyLayers; gpsIndex?:number; onGpsSelect?:(index:number)=>void;
   route:Route; variants:Variant[]; variant:Variant; stations:Stop[]; osm:OSMData; research:boolean;
   points:boolean; comparison:boolean; follow:boolean; meters:number; selected:number|null;
   onTrack:(meters:number)=>void; onStation:(stop:Stop)=>void; onOtherStation:(platformId:number)=>void; onOtherTrack:(variant:Variant,point:Coord)=>void;
@@ -22,6 +26,8 @@ export function RailwayMap(props:Props) {
   const container=useRef<HTMLDivElement>(null);
   const mapRef=useRef<L.Map|null>(null);
   const layers=useRef<L.LayerGroup|null>(null);
+  const gpsGroup=useRef<L.LayerGroup|null>(null);
+  const gpsSelected=useRef<L.LayerGroup|null>(null);
   const train=useRef<L.Marker|null>(null);
   const fitRef=useRef<()=>void>(()=>{});
   const latest=useRef(props);
@@ -36,6 +42,8 @@ export function RailwayMap(props:Props) {
     L.control.zoom({position:'topright'}).addTo(map);
     L.control.scale({imperial:false,position:'bottomright'}).addTo(map);
     layers.current=L.layerGroup().addTo(map);
+    gpsGroup.current=L.layerGroup().addTo(map);
+    gpsSelected.current=L.layerGroup().addTo(map);
     train.current=L.marker([0,0],{ interactive:false, zIndexOffset:800 }).addTo(map);
     const resize=new ResizeObserver(()=>map.invalidateSize({pan:false}));
     resize.observe(container.current!);
@@ -124,6 +132,36 @@ export function RailwayMap(props:Props) {
     if(follow) mapRef.current!.panTo(coordinate,{animate:false});
   },[route,meters,follow]);
 
+  const {gps,events,gpsLayers,gpsIndex}=props;
+  useEffect(()=>{
+    const group=gpsGroup.current!;
+    group.clearLayers();
+    if(!gps?.length || !gpsLayers) return;
+    for(const [i,f] of gps.entries()){
+      const raw=latLng(f.coordinates), projected=latLng(f.projected.coordinates);
+      if(gpsLayers.accuracy) L.circle(raw,{radius:f.fix.accuracy,color:'#3479bc',weight:1,fillOpacity:.035,interactive:false}).addTo(group);
+      if(gpsLayers.error) L.polyline([raw,projected],{color:'#778898',weight:1,dashArray:'3 4',interactive:false}).addTo(group);
+      if(gpsLayers.raw) L.circleMarker(raw,{radius:4,color:'#225b99',weight:1,fillColor:'#438fe0',fillOpacity:.75,bubblingMouseEvents:false})
+        .bindTooltip(label(f.seconds.toFixed(1)+' s · accuracy '+f.fix.accuracy.toFixed(1)+' m')).on('click',()=>latest.current.onGpsSelect?.(i)).addTo(group);
+      if(gpsLayers.projected) L.circleMarker(projected,{radius:3,color:'#167d51',weight:1,fillColor:'#2fbf83',fillOpacity:.9,bubblingMouseEvents:false})
+        .bindTooltip(label(f.seconds.toFixed(1)+' s · projected '+f.projected.meters.toFixed(1)+' m')).on('click',()=>latest.current.onGpsSelect?.(i)).addTo(group);
+    }
+    for(const e of events??[]){
+      const arrival=e.name==='Arrived at station', tunnel=e.name==='Entered tunnel'||e.name==='Exited tunnel';
+      if(!(arrival&&gpsLayers.arrivals||tunnel&&gpsLayers.tunnels)) continue;
+      const i=nearestFix(gps,e.seconds), f=gps[i];
+      L.circleMarker(latLng(f.coordinates),{radius:8,color:arrival?'#9a51c5':'#d18b19',weight:3,fillOpacity:0,bubblingMouseEvents:false})
+        .bindTooltip(label(e.name+' · '+e.seconds.toFixed(1)+' s · nearest GPS fix '+(f.seconds-e.seconds).toFixed(1)+' s from event')).on('click',()=>latest.current.onGpsSelect?.(i)).addTo(group);
+    }
+  },[gps,events,gpsLayers]);
+  useEffect(()=>{
+    const group=gpsSelected.current!;
+    group.clearLayers();
+    const f=gps?.[gpsIndex??0];
+    if(!f||!gpsLayers) return;
+    if(gpsLayers.raw) L.circleMarker(latLng(f.coordinates),{radius:9,color:'#143d73',weight:3,fillOpacity:0,interactive:false}).addTo(group);
+    if(gpsLayers.projected) L.circleMarker(latLng(f.projected.coordinates),{radius:7,color:'#116644',weight:3,fillOpacity:0,interactive:false}).addTo(group);
+  },[gps,gpsIndex,gpsLayers]);
   return <div className="map-wrap">
     <div className="leaflet-map" ref={container} aria-label="Map of the Tel Aviv Red Line" />
     <button className="map-fit" type="button" title="Fit route" aria-label="Fit route" onClick={()=>fitRef.current()}><LocateFixed size={18}/></button>

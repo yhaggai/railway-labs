@@ -7,6 +7,9 @@ import type { Stop } from './routes.ts';
 import type { Coord, OSMData, Snapshot, Variant } from './model.ts';
 import type { Interval } from './track.ts';
 import './style.css';
+import { JourneyPanel, initialLayers } from './JourneyPanel.tsx';
+import { analyzeJourney } from './journey.ts';
+import type { Journey } from './journey.ts';
 
 const dataFolder = import.meta.env.BASE_URL + 'data/v1/';
 const km = (meters:number) => (meters/1000).toFixed(2);
@@ -17,7 +20,7 @@ type Selection = { type:'station'; id:number } | { type:'track'; meters:number }
 
 function Heading() {
   return <header className="topbar">
-    <div className="brand"><span className="brand-icon"><TrainFront size={20} strokeWidth={2.3}/></span><strong>Railway Lab</strong><span className="phase">PHASE 01</span></div>
+    <div className="brand"><span className="brand-icon"><TrainFront size={20} strokeWidth={2.3}/></span><strong>Railway Lab</strong><span className="phase">PHASE 02</span></div>
     <div className="top-source"><span className="source-dot"/> GTFS + OpenStreetMap</div>
   </header>;
 }
@@ -50,6 +53,10 @@ function Workspace({snapshot,osm,comparison}:Data) {
   const [selection,setSelection]=useState<Selection>(null);
   const [showSources,setShowSources]=useState(false);
   const route=useMemo(()=>buildRoute(snapshot,variant,comparison[variant.id].intervals),[snapshot,variant,comparison]);
+  const [journey,setJourney]=useState<Journey>();
+  const [gpsIndex,setGpsIndex]=useState(0);
+  const [gpsLayers,setGpsLayers]=useState(initialLayers);
+  const gps=useMemo(()=>journey?analyzeJourney(journey,route):[],[journey,route]);
   const stations=useMemo(()=>{
     const byStation=new Map(route.stops.map(stop=>[stop.station.id,stop]));
     for(const other of variants.filter(v=>v.directionId===variant.directionId && v.id!==variant.id)) {
@@ -63,7 +70,7 @@ function Workspace({snapshot,osm,comparison}:Data) {
   const listed=research ? route.research : stops;
   const start=research ? listed[0].position.meters : 0;
   const end=research ? listed.at(-1)!.position.meters : track.length;
-  const meters=position ?? start;
+  const meters=gps[gpsIndex]?.projected.meters ?? position ?? start;
   const current=track.at(meters);
   const previous=stops.findLast(stop=>stop.position.meters<=meters+.01);
   const next=stops.find(stop=>stop.position.meters>meters+.01);
@@ -152,6 +159,7 @@ function Workspace({snapshot,osm,comparison}:Data) {
         </div>
         <RailwayMap route={route} variants={variants} variant={variant} stations={stations} osm={osm}
           research={research} points={showPoints} comparison={showOSM} follow={follow} meters={meters}
+          gps={gps} events={journey?.events} gpsLayers={gpsLayers} gpsIndex={gpsIndex} onGpsSelect={setGpsIndex}
           selected={selectedStop?.station.id??null} onTrack={inspectTrack} onStation={selectStop} onOtherStation={selectOtherStation} onOtherTrack={selectOtherTrack}/>
         <div className="legend" aria-label="Map legend">
           <span><i style={{background:levelColor.surface}}/> Above ground</span>
@@ -211,7 +219,8 @@ function Workspace({snapshot,osm,comparison}:Data) {
         </section>
       </aside>
     </div>
-    <section className="position-card" aria-label="Train position controls">
+    <JourneyPanel route={route} journey={journey} setJourney={setJourney} index={gpsIndex} setIndex={setGpsIndex} layers={gpsLayers} setLayers={setGpsLayers}/>
+    {!journey && <section className="position-card" aria-label="Train position controls">
       <div className="position-head"><span className="position-icon"><TrainFront size={19}/></span><div><strong>Train position</strong><span className="position-caption">Manual distance along the route</span></div>
         <label className="follow"><input type="checkbox" checked={follow} onChange={e=>setFollow(e.target.checked)}/> Follow train</label>
       </div>
@@ -221,7 +230,7 @@ function Workspace({snapshot,osm,comparison}:Data) {
           onChange={e=>{setPosition(Number(e.target.value));setSelection(null);}}/><span>{km(end-start)} km</span>
       </div>
       <div className="position-readout"><strong>{km(meters-start)} km</strong><span><ArrowRight size={14}/> {previous?.station.nameEn ?? 'Route start'}{next ? ' → '+next.station.nameEn : ''}</span><span className="heading">{current.heading.toFixed(0)}° heading</span></div>
-    </section>
+    </section>}
     <footer><CircleHelp size={14}/> Select a station or track segment to inspect its coordinates and distances.</footer>
   </main>;
 }
