@@ -3,9 +3,10 @@ import type { Coord } from './model.ts';
 import { distance } from './track.ts';
 
 export type Fix = { mono:number; epoch:number; latitude:number; longitude:number; accuracy:number; speed?:number|null };
-export type Journey = { name:string; start:number; fixes:Fix[]; events:unknown[] };
+export type JourneyEvent = { mono:number; epoch:number; name:string; detail?:unknown; seconds:number };
+export type Journey = { name:string; start:number; fixes:Fix[]; events:JourneyEvent[] };
 export function parseJourney(raw:unknown):Journey {
-  const r=raw as {session?:{name?:string;start?:{mono?:number}};streams?:{gps?:unknown[]};events?:unknown[];markers?:unknown[]};
+  const r=raw as {session?:{name?:string;start?:{mono?:number}};streams?:{gps?:unknown[];events?:unknown[]};events?:unknown[];markers?:unknown[]};
   if(!r || !Array.isArray(r.streams?.gps)) throw new Error('Expected Sensor Recorder JSON with streams.gps');
   const fixes=r.streams.gps.filter((x):x is Fix=>{
     if(!x || typeof x!=='object') return false;
@@ -13,7 +14,14 @@ export function parseJourney(raw:unknown):Journey {
     return [f.mono,f.epoch,f.latitude,f.longitude,f.accuracy].every(Number.isFinite) && Math.abs(f.latitude)<=90 && Math.abs(f.longitude)<=180 && f.accuracy>=0;
   }).sort((a,b)=>a.mono-b.mono);
   if(!fixes.length) throw new Error('No valid GPS fixes');
-  return {name:r.session?.name??'Journey',start:r.session?.start?.mono??fixes[0].mono,fixes,events:Array.isArray(r.events)?r.events:Array.isArray(r.markers)?r.markers:[]};
+  const start=r.session?.start?.mono??fixes[0].mono;
+  const rawEvents=r.streams.events??r.events??r.markers??[];
+  const events=rawEvents.filter((x):x is Omit<JourneyEvent,'seconds'>=>{
+    if(!x || typeof x!=='object') return false;
+    const e=x as JourneyEvent;
+    return Number.isFinite(e.mono)&&Number.isFinite(e.epoch)&&typeof e.name==='string';
+  }).map(e=>({...e,seconds:(e.mono-start)/1000})).sort((a,b)=>a.mono-b.mono);
+  return {name:r.session?.name??'Journey',start,fixes,events};
 }
 export function analyzeJourney(journey:Journey,route:Route) {
   return journey.fixes.map((fix,i)=>{
@@ -29,3 +37,12 @@ export function analyzeJourney(journey:Journey,route:Route) {
   });
 }
 export type AnalyzedFix = ReturnType<typeof analyzeJourney>[number];
+
+export function analyzeArrivals(journey:Journey,route:Route,windowSeconds=30) {
+  const fixes=analyzeJourney(journey,route);
+  return journey.events.filter(e=>e.name==='Arrived at station').map(event=>{
+    const nearby=fixes.filter(f=>Math.abs(f.seconds-event.seconds)<=windowSeconds);
+    const closest=nearby.reduce<AnalyzedFix|undefined>((a,b)=>!a||Math.abs(b.seconds-event.seconds)<Math.abs(a.seconds-event.seconds)?b:a,undefined);
+    return {event,closest,nearby,possibleDuplicate:journey.events.some(e=>e!==event&&e.name===event.name&&Math.abs(e.seconds-event.seconds)<15)};
+  });
+}
