@@ -7,6 +7,7 @@ import type { Stop } from './routes.ts';
 import type { Coord, OSMData, Snapshot, Variant } from './model.ts';
 import type { Interval } from './track.ts';
 import './style.css';
+import { TrackingPanel } from './TrackingPanel.tsx';
 import { JourneyPanel, initialLayers } from './JourneyPanel.tsx';
 import { analyzeJourney } from './journey.ts';
 import type { Journey } from './journey.ts';
@@ -44,6 +45,7 @@ function App() {
 
 function Workspace({snapshot,osm,comparison}:Data) {
   const variants=snapshot.variants;
+  const trackingRoutes=useMemo(()=>snapshot.variants.map(v=>({id:v.id,route:buildRoute(snapshot,v,comparison[v.id]?.intervals??[])})),[snapshot,comparison]);
   const [variant,setVariant]=useState(()=>variants.find(v=>v.line==='1' && v.directionId===1)!);
   const [research,setResearch]=useState(true);
   const [showPoints,setShowPoints]=useState(false);
@@ -130,6 +132,7 @@ function Workspace({snapshot,osm,comparison}:Data) {
   const detailPrevious=detail ? stops.findLast(s=>s.position.meters<=detail.meters+.01) : undefined;
   const completeLength=variants.filter(v=>v.directionId===variant.directionId).length;
   return <main className="workspace">
+    <TrackingPanel routes={trackingRoutes}/>
     <section className="intro">
       <div><div className="eyebrow"><span/> TEL AVIV LIGHT RAIL</div>
         <h1>Red Line Explorer</h1>
