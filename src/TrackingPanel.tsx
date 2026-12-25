@@ -5,7 +5,7 @@ import {runReplay} from './trackingReplay.ts';
 import type {ReplayFrame} from './trackingReplay.ts';
 
 const labels:Record<TrackingState['status'],string>={searching:'מחפש נסיעה ברכבת',possible:'נסיעה אפשרית — בודק כיוון',tracking:'נסיעה זוהתה',uncertain:'מיקום לא ודאי', 'not-detected':'לא זוהתה נסיעה ברכבת'};
-export function TrackingPanel({routes}:{routes:CandidateRoute[]}){
+export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[];onTrackingChange:(state:TrackingState|null)=>void}){
   const [mode,setMode]=useState<'live'|'replay'>('live');
   const [state,setState]=useState<TrackingState>(()=>new TrackingEngine(routes).state());
   const [notice,setNotice]=useState('');
@@ -59,6 +59,7 @@ export function TrackingPanel({routes}:{routes:CandidateRoute[]}){
     return ()=>clearTimeout(t);
   },[mode,playing,frames,index,rate]);
   const current=mode==='replay'?frames[index]?.state??new TrackingEngine(routes).state():state;
+  useEffect(()=>{onTrackingChange(mode==='live'?state:null);},[mode,state,onTrackingChange]);
   const percent=current.progress===null?null:Math.round(current.progress*100);
   async function enable(){
     try{
