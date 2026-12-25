@@ -7,6 +7,7 @@ import type { Stop } from './routes.ts';
 import type { Coord, OSMData, Snapshot, Variant } from './model.ts';
 import type { Interval } from './track.ts';
 import './style.css';
+import type { TrackingState } from './tracking.ts';
 import { TrackingPanel } from './TrackingPanel.tsx';
 import { JourneyPanel, initialLayers } from './JourneyPanel.tsx';
 import { analyzeJourney } from './journey.ts';
@@ -46,6 +47,8 @@ function App() {
 function Workspace({snapshot,osm,comparison}:Data) {
   const variants=snapshot.variants;
   const trackingRoutes=useMemo(()=>snapshot.variants.map(v=>({id:v.id,route:buildRoute(snapshot,v,comparison[v.id]?.intervals??[])})),[snapshot,comparison]);
+  const [liveState,setLiveState]=useState<TrackingState|null>(null);
+  const [explorer,setExplorer]=useState(false);
   const [variant,setVariant]=useState(()=>variants.find(v=>v.line==='1' && v.directionId===1)!);
   const [research,setResearch]=useState(true);
   const [showPoints,setShowPoints]=useState(false);
@@ -54,6 +57,11 @@ function Workspace({snapshot,osm,comparison}:Data) {
   const [position,setPosition]=useState<number|null>(null);
   const [selection,setSelection]=useState<Selection>(null);
   const [showSources,setShowSources]=useState(false);
+  useEffect(()=>{
+    if(explorer||liveState?.status!=='tracking'||!liveState.routeId)return;
+    const detected=variants.find(v=>v.id===liveState.routeId);
+    if(detected){setVariant(detected);setResearch(false);}
+  },[liveState,explorer,variants]);
   const route=useMemo(()=>buildRoute(snapshot,variant,comparison[variant.id].intervals),[snapshot,variant,comparison]);
   const [journey,setJourney]=useState<Journey>();
   const [gpsIndex,setGpsIndex]=useState(0);
@@ -72,7 +80,9 @@ function Workspace({snapshot,osm,comparison}:Data) {
   const listed=research ? route.research : stops;
   const start=research ? listed[0].position.meters : 0;
   const end=research ? listed.at(-1)!.position.meters : track.length;
-  const meters=gps[gpsIndex]?.projected.meters ?? position ?? start;
+  const liveMeters=liveState?.status==='tracking'&&liveState.routeId===variant.id?liveState.meters:null;
+  const meters=explorer?(gps[gpsIndex]?.projected.meters ?? position ?? start):(liveMeters??start);
+  const showTrain=explorer?(position!==null||gps.length>0):liveMeters!==null;
   const current=track.at(meters);
   const previous=stops.findLast(stop=>stop.position.meters<=meters+.01);
   const next=stops.find(stop=>stop.position.meters>meters+.01);
@@ -96,18 +106,21 @@ function Workspace({snapshot,osm,comparison}:Data) {
   }
 
   function inspectTrack(value:number) {
+    if(!explorer)return;
     if(value<start-.01 || value>end+.01) setResearch(false);
     setPosition(value);
     setSelection({type:'track',meters:value});
   }
 
   function selectStop(stop:Stop) {
+    if(!explorer)return;
     if(stop.position.meters<start-.01 || stop.position.meters>end+.01) setResearch(false);
     setPosition(stop.position.meters);
     setSelection({type:'station',id:stop.station.id});
   }
 
   function selectOtherStation(platformId:number) {
+    if(!explorer)return;
     const other=variants.find(v=>v.directionId===variant.directionId && v.platformIds.includes(platformId))!;
     const otherRoute=buildRoute(snapshot,other,comparison[other.id].intervals);
     const stop=otherRoute.stops.find(s=>s.platform.id===platformId)!;
@@ -118,6 +131,7 @@ function Workspace({snapshot,osm,comparison}:Data) {
   }
 
   function selectOtherTrack(other:Variant, point:Coord) {
+    if(!explorer)return;
     const otherRoute=buildRoute(snapshot,other,comparison[other.id].intervals);
     const value=otherRoute.track.project(point).meters;
     setVariant(other);
@@ -132,7 +146,9 @@ function Workspace({snapshot,osm,comparison}:Data) {
   const detailPrevious=detail ? stops.findLast(s=>s.position.meters<=detail.meters+.01) : undefined;
   const completeLength=variants.filter(v=>v.directionId===variant.directionId).length;
   return <main className="workspace">
-    <TrackingPanel routes={trackingRoutes}/>
+    <TrackingPanel routes={trackingRoutes} onTrackingChange={setLiveState}/>
+    <button className="outline" onClick={()=>{setExplorer(v=>!v);setPosition(null);setSelection(null);}}>{explorer?'Return to live map':'Open research explorer (simulation)'}</button>
+    <p>{explorer?'Research mode — marker is a simulation or recorded GPS, not your live location.':showTrain?'Estimated live train position — experimental.':'No confirmed train position. Map shows railway geography only.'}</p>
     <section className="intro">
       <div><div className="eyebrow"><span/> TEL AVIV LIGHT RAIL</div>
         <h1>Red Line Explorer</h1>
@@ -161,8 +177,8 @@ function Workspace({snapshot,osm,comparison}:Data) {
           </div>
         </div>
         <RailwayMap route={route} variants={variants} variant={variant} stations={stations} osm={osm}
-          research={research} points={showPoints} comparison={showOSM} follow={follow} meters={meters}
-          gps={gps} events={journey?.events} gpsLayers={gpsLayers} gpsIndex={gpsIndex} onGpsSelect={setGpsIndex}
+          research={research} points={showPoints} comparison={showOSM} follow={explorer?follow:showTrain} meters={meters} showTrain={showTrain}
+          gps={explorer?gps:undefined} events={explorer?journey?.events:undefined} gpsLayers={gpsLayers} gpsIndex={gpsIndex} onGpsSelect={setGpsIndex}
           selected={selectedStop?.station.id??null} onTrack={inspectTrack} onStation={selectStop} onOtherStation={selectOtherStation} onOtherTrack={selectOtherTrack}/>
         <div className="legend" aria-label="Map legend">
           <span><i style={{background:levelColor.surface}}/> Above ground</span>
@@ -222,8 +238,8 @@ function Workspace({snapshot,osm,comparison}:Data) {
         </section>
       </aside>
     </div>
-    <JourneyPanel route={route} journey={journey} setJourney={setJourney} index={gpsIndex} setIndex={setGpsIndex} layers={gpsLayers} setLayers={setGpsLayers}/>
-    {!journey && <section className="position-card" aria-label="Train position controls">
+    {explorer && <JourneyPanel route={route} journey={journey} setJourney={setJourney} index={gpsIndex} setIndex={setGpsIndex} layers={gpsLayers} setLayers={setGpsLayers}/>}
+    {explorer && !journey && <section className="position-card" aria-label="Train position controls">
       <div className="position-head"><span className="position-icon"><TrainFront size={19}/></span><div><strong>Train position</strong><span className="position-caption">Manual distance along the route</span></div>
         <label className="follow"><input type="checkbox" checked={follow} onChange={e=>setFollow(e.target.checked)}/> Follow train</label>
       </div>
