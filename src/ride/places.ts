@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {database} from './city.ts';
+import {database} from './geodata.ts';
 
 export type Place=['t'|'R'|'r'|'p',string,number,number,...number[]];
 export const loadPlaces=(signal:AbortSignal)=>database<Place[]>('places',signal);

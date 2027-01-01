@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeft,Camera,ChevronDown,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
+import {ArrowLeft,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
 import {startRide} from './scene.ts';
 import type {RideTarget,View as Preset} from './scene.ts';
 import type {CandidateRoute,TrackingState} from '../tracking.ts';
@@ -17,21 +17,23 @@ function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:Ride
   const latest=useRef(target);latest.current=target;
   const controller=useRef<ReturnType<typeof startRide>|null>(null);
   const [warning,setWarning]=useState('');
+  const [loading,setLoading]=useState(true);
   useEffect(()=>{
     const canvas=ref.current!;
     try{
-      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('שכבת המבנים לא נטענה'));
+      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('חלק מנתוני העיר לא נטענו'),()=>setLoading(false));
     }catch(error){
       console.error(error);setWarning('לא ניתן להפעיל תלת־ממד. יש לפתוח בדפדפן עם תמיכה ב־WebGL 2.');
     }
     return ()=>{controller.current?.dispose();controller.current=null;};
   },[]);
   useEffect(()=>{controller.current?.preset(preset.id);},[preset]);
-  return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/><div className="above-dot" aria-label="מיקום משוער מעל הקרקע"/>{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
+  return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/><div className="above-dot" aria-label="מיקום משוער מעל הקרקע"/>{loading&&!warning&&<span className="city-loading" role="status">טוען את העיר…</span>}{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
 }
 
 export default function Ride({routes,current,source,initialDemo,enableLive,close,playing,toggle,index,count,seek}:Props){
   const [demo,setDemo]=useState(initialDemo);
+  const [immersive,setImmersive]=useState(false);
   const [moving,setMoving]=useState(true);
   const [street,setStreet]=useState('');
   const [meters,setMeters]=useState(11285);
@@ -83,9 +85,13 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const segment=next&&previous&&distance!==null?(distance-previous.position.meters)/(next.position.meters-previous.position.meters):null;
   const progress=arrived?1:demo?segment:current.progress;
   const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['side','מהצד',View],['aerial','מבט על',MapIcon]];
-  return <div className="ride" dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
+  return <div className={immersive&&ready?"ride immersive":"ride"} dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
     {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,demo}} preset={preset}/>:
       <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
+    {ready&&<button className="ride-expand" onClick={()=>setImmersive(!immersive)}
+      aria-label={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'} title={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'}>
+      {immersive?<Minimize size={19}/>:<Maximize size={19}/>}
+    </button>}
     <div className="ride-top">
       <div className="ride-modes">
         <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);}}><i/>{mode}</button>
@@ -115,7 +121,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
         {demo||source==='replay'?<input type="range" aria-label="מיקום בנסיעה" min={0} max={demo?end:count-1} step={demo?'any':1} value={demo?meters:index}
           onChange={e=>demo?setMeters(+e.target.value):seek(+e.target.value)}/>:progress!==null&&<progress max="1" value={progress}/>}
       </div>}
-      <a className="ride-credit" dir="ltr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · TLV3D</a>
+      <span className="ride-credit" dir="ltr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · TLV3D · <a href="https://opendatasource.tel-aviv.gov.il/" target="_blank" rel="noreferrer">עיריית תל אביב־יפו</a></span>
     </div>
   </div>;
 }

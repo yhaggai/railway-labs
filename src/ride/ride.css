@@ -47,3 +47,9 @@
 .city-labels .past{opacity:.62}
 .city-labels .ahead{stroke-dasharray:7 7}
 .city-labels .pointer{fill:#e72a45;stroke:#fff;stroke-width:2px}
+.ride-credit a{color:inherit;text-decoration:none}
+.ride .ride-expand{position:absolute;top:max(16px,env(safe-area-inset-top));left:66px;background:var(--glass);border:var(--stroke)}
+.ride.immersive .ride-expand{left:16px;opacity:.72}
+.ride.immersive :is(.ride-top,.ride-cameras,.ride-panel,.ride-pick,.ride-tip,.above-dot){display:none}
+.ride.immersive .city-labels{visibility:hidden}
+.ride .city-loading,.ride .ride-warning{position:absolute;left:50%;top:43%;transform:translate(-50%,-50%);text-align:center;width:max-content;max-width:90%;padding:10px 15px;border-radius:22px;color:white;background:var(--glass);pointer-events:none}

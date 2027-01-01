@@ -1,146 +1,141 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {Batch} from './models.ts';
 import type {Place} from './places.ts';
+import {kind,type City,inside} from './geodata.ts';
+import {ground} from './ground.ts';
+import {buildings} from './architecture.ts';
 
-type Feature={kind:number;size:number;points:T.Vector2[];center:T.Vector2;radius:number};
-export async function database<T>(name:string,signal:AbortSignal):Promise<T>{
-  const res=await fetch('/ride/'+name+'.gz',{signal});
-  if(!res.ok||!res.body)throw Error('City layer unavailable');
-  const file=await res.blob();
-  // Some hosts send Content-Encoding: gzip and the browser decodes first.
-  const compressed=new Uint8Array(await file.slice(0,1).arrayBuffer())[0]===31;
-  return new Response(compressed?
-    file.stream().pipeThrough(new DecompressionStream('gzip')):file.stream()).json();
-}
-export async function loadCity(signal:AbortSignal){
-  const data=await database<number[][]>('corridor',signal);
-  return data.map(row=>{
-    const points:T.Vector2[]=[];
-    for(let i=2;i<row.length;i+=2)points.push(new T.Vector2(row[i]/10,row[i+1]/10));
-    const bounds=new T.Box2().setFromPoints(points);
-    return {kind:row[0],size:row[1]/10,points,center:bounds.getCenter(new T.Vector2()),radius:bounds.getSize(new T.Vector2()).length()/2};
-  });
-}
-
-// Repeating façade bays with recessed windows, sun shades and balcony rails.
-function facade(tower:boolean){
-  const c=document.createElement('canvas');c.width=c.height=256;
-  const ctx=c.getContext('2d')!;
-  const fill=(color:string,x:number,y:number,w:number,h:number)=>{
-    ctx.fillStyle=color;ctx.fillRect(x,y,w,h);
-  };
-  fill(tower?'#94b7c6':'#fff8e9',0,0,256,256);
-  for(let i=0;i<16;i++){
-    const x=i%4*64,y=Math.floor(i/4)*64;
-    if(tower){
-      fill(['#51809a','#82acbe','#638ca3'][i%3],x+2,y+2,60,56);
-      fill('#c1d6da',x+32,y,2,58);
-      fill('#3c657e',x,y+56,64,6);
-    }else{
-      fill('#d6cfbd',x,y+55,64,8);
-      fill('#b3aa9a',x+10,y+15,46,31);
-      fill(['#526876','#89a2a9','#374f62','#7b969e','#b0c3c3'][i%5],x+11,y+18,41,26);
-      fill('#faf6e8',x+30,y+16,2,29);
-      fill('#fffef6',x+6,y+44,52,4);
-      if(i%3===0)fill('#fdf9ee',x+10,y+15,45,15);
-      fill('#626f7666',x+6,y+38,52,2);
+// Three intersecting leaf clusters, with a dappled canopy visible from above.
+// Alpha-tested edges keep the foliage and its shadows in one instanced draw.
+let leaves:HTMLCanvasElement;
+function foliage(){
+  if(!leaves){
+    leaves=document.createElement('canvas');
+    leaves.width=leaves.height=256;
+    const ctx=leaves.getContext('2d')!;
+    let s=1234;
+    const random=()=>((s=Math.imul(1664525,s)+1013904223>>>0)/4294967296);
+    for(let i=0;i<130;i++){
+      const a=random()*2*Math.PI,r=101*Math.sqrt(random()),x=128+Math.cos(a)*r,y=128+Math.sin(a)*r;
+      for(let j=0;j<100;j++){
+        const dx=random()*38-19,dy=random()*38-19;
+        const v=Math.floor(60+75*random()+(101-r)*.48+(.5-dy/38)*86);
+        ctx.fillStyle='rgb('+v+','+v+','+v+')';
+        ctx.beginPath();ctx.arc(x+dx,y+dy,random()*4+1,0,Math.PI*2);ctx.fill();
+      }
     }
   }
-  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  return new T.MeshLambertMaterial({map,vertexColors:true,side:T.DoubleSide});
+  const map=new T.CanvasTexture(leaves);map.colorSpace=T.SRGBColorSpace;
+  const geo=mergeGeometries([
+    new T.PlaneGeometry().translate(0,0,.13),
+    new T.PlaneGeometry().rotateX(1.33),
+    new T.PlaneGeometry().rotateY(1.3),
+    new T.PlaneGeometry(.9,.9).rotateZ(.4).rotateY(.45).translate(0,0,-.09)
+  ]);
+  // Give the card normals a common upward component so their edges blend.
+  const normals=geo.getAttribute('normal'),position=geo.getAttribute('position');
+  for(let i=0;i<normals.count;i++)normals.setXYZ(i,position.getX(i),position.getY(i),.9);
+  return {geo,material:new T.MeshLambertMaterial({map,alphaTest:.48,side:T.DoubleSide})};
 }
 
-function surfaces(){
-  const verts:number[]=[],uv:number[]=[],colors:number[]=[];
-  return {
-    point(p:T.Vector2,z:number,u:number,v:number,col:T.Color){
-      verts.push(p.x,p.y,z);uv.push(u,v);colors.push(col.r,col.g,col.b);
-    },
-    draw(group:T.Group,mat:T.Material){
-      const geo=new T.BufferGeometry();
-      geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));
-      geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-      geo.computeVertexNormals();
-      const mesh=new T.Mesh(geo,mat);
-      mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
-    }
-  };
-}
-
-export function streets(group:T.Group,features:Feature[],places:Place[],focus:T.Vector3){
-  const center=new T.Vector2(focus.x,focus.y);
-  const walls=[surfaces(),surfaces()],flat=surfaces();
-  const props=new Batch(),trees=new Batch(),equipment=new Batch();
-  props.add(0xded5c5,focus.x,focus.y,-.19,1300,1300,.34);
-  for(const [kind,,x,y] of places){
-    if(kind!=='t'||Math.hypot(x-focus.x,y-focus.y)>235)continue;
-    const h=4+Math.abs((x*3+y)%5);
-    props.add(0x685341,x,y,h*.29,.32,.32,h*.58);
-    trees.add([0x4e8459,0x70a25d,0x527d42,0x90aa60][Math.abs(x+y)%4],x,y,h*.74,h*.4,h*.4,h*.46);
+const paint=[0xe3e5e7,0x35455e,0xcdd0cf,0xb64236,0xf6f4eb,0x8fa4af,0x292932,0xf5f6f3];
+function car(props:Batch,seed:number,x:number,y:number,ang:number){
+  const color=paint[seed%paint.length];
+  props.add(0x232128,x,y,.3,4.1,1.76,.42,ang);
+  props.add(color,x,y,.7,4.48,1.87,.76,ang);
+  props.add(0x253340,x,y,1.15,2.78,1.7,.52,ang);
+  props.add(color,x,y,1.44,1.8,1.6,.12,ang);
+  for(const side of [-1,1]){
+    props.add(0x9f2922,x-2.25*Math.cos(ang)+side*.61*Math.sin(ang),
+      y-2.25*Math.sin(ang)-side*.61*Math.cos(ang),.75,.1,.56,.22,ang);
   }
+}
+
+export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3){
+  const origin=new T.Vector2(focus.x,focus.y);
+  const features=city.features.filter(f=>f.center.distanceTo(origin)<455+f.radius);
+  const floor=ground(features,city.textures,origin);
+  group.add(floor.mesh);
+  floor.texture.addEventListener('dispose',()=>floor.blocks.dispose());
+  buildings(group,features.filter(f=>f.kind===kind.building),origin,floor.texture,floor.blocks,city.textures.pavement);
+  const props=new Batch(),trees=new Batch();
+  // Deck, parapets and supports for the mapped pedestrian bridges.
   for(const f of features){
-    const {points,kind,size,center:p}=f;
-    if(p.distanceTo(center)>280+f.radius)continue;
-    const seed=Math.abs(Math.floor(p.x*13+p.y*97));
-    if(kind===2){
-      for(let i=1;i<points.length;i++){
-        const a=points[i-1],b=points[i],l=a.distanceTo(b);
-        const mid=a.clone().lerp(b,.5);
-        if(!l||mid.distanceTo(center)>280+l/2)continue;
-        const ang=Math.atan2(b.y-a.y,b.x-a.x);
-        props.add(size<3?0xe0dace:0x69737a,mid.x,mid.y,size<3?-.02:.01,l+1,size,.07,ang);
-        if(size>=6){
-          // Light paving on either side of the carriageway. Trees are decorative.
-          props.add(0xede7db,mid.x,mid.y,-.012,l+.5,size+5,.05,ang);
-          if(l>18&&mid.distanceTo(center)<235){
-            for(let j=9;j<l-7;j+=16){
-              const verge=a.clone().lerp(b,j/l);
-              const side=(seed%2?1:-1)*(size/2+1.8);
-              const x=verge.x-side*Math.sin(ang),y=verge.y+side*Math.cos(ang);
-              const h=4+(seed+j)%4;
-              props.add(0x624b35,x,y,h*.32,.35,.35,h*.64);
-              trees.add([0x598349,0x689553,0x839e5a][(seed+j)%3],x,y,h*.82,h*.44,h*.44,h*.48);
+    if(f.kind!==kind.bridge||f.size>=3)continue;
+    for(let i=1;i<f.points.length;i++){
+      const a=f.points[i-1],b=f.points[i],len=a.distanceTo(b);
+      const angle=Math.atan2(b.y-a.y,b.x-a.x);
+      const mid=a.clone().lerp(b,.5);
+      props.add(0xcdc8c0,mid.x,mid.y,6.8,len+.3,4.2,1,angle);
+      for(const side of [-2,2]){
+        props.add(0xb0bfc5,mid.x-side*Math.sin(angle),mid.y+side*Math.cos(angle),7.9,len,.22,1.37,angle);
+      }
+      if(len>10){
+        for(const p of [a,b])props.add(0xe0ded5,p.x,p.y,3.2,1.5,3,6.4,angle);
+      }
+    }
+  }
+  const near=(x:number,y:number)=>Math.hypot(x-focus.x,y-focus.y)<335;
+  function tree(x:number,y:number,r:number){
+    if(!near(x,y))return;
+    const seed=Math.abs(Math.floor(x*31+y*79));
+    const h=r*1.6+1.4+seed%4;
+    props.add(0x635244,x,y,h*.33,.32,.32,h*.66);
+    trees.add([0x526633,0x597134,0x7d9043,0x64793c,0x394e38,0x7c8b4f][seed%6],
+      x,y,h*.72,r*2.78,r*2.73,Math.min(h,2*r),seed%13);
+    floor.shadow(x,y,r);
+  }
+  let surveyed=0;
+  for(const [x,y,diameter] of city.crowns){
+    if(!near(x,y))continue;
+    surveyed++;tree(x,y,diameter/2);
+  }
+  for(const [type,,x,y] of places)if(type==='t')tree(x,y,3.6);
+  for(const f of features){
+    const {points,seed,size}=f;
+    if(f.kind===kind.green&&surveyed<80){
+      const min=f.box.min,max=f.box.max;
+      for(let x=Math.max(min.x,focus.x-330);x<Math.min(max.x,focus.x+330);x+=10){
+        for(let y=Math.max(min.y,focus.y-330);y<Math.min(max.y,focus.y+330);y+=9){
+          const u=x+3*Math.sin(y),v=y+4*Math.sin(x);
+          if(Math.cos(x+y)>.1&&inside(points,u,v))tree(u,v,3+Math.abs(x%2));
+        }
+      }
+    }
+    if(f.kind!==kind.street||size<4)continue;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],len=a.distanceTo(b);
+      if(len<8)continue;
+      const ang=Math.atan2(b.y-a.y,b.x-a.x),sin=Math.sin(ang),cos=Math.cos(ang);
+      const point=(d:number,w:number)=>[a.x+d*cos-w*sin,a.y+d*sin+w*cos] as const;
+      if(size>=5.5){
+        for(let j=7;j<len-4;j+=15){
+          const [x,y]=point(j,((i+j)%2?1:-1)*(size/2+1.6));
+          if(!near(x,y))continue;
+          if(surveyed<80){
+            tree(x,y,2.8+seed%2);
+            if(size>5.5){
+              const [u,v]=point(j+1,((i+j)%2?-1:1)*(size/2+2.1));
+              tree(u,v,3.4+seed%2);
             }
           }
-          for(let j=3;j<l;j+=8){
-            const pos=a.clone().lerp(b,j/l);
-            props.add(0xe0dcba,pos.x,pos.y,.055,3,.1,.02,ang);
-          }
-          if(l>13){
-            const x=mid.x-2*Math.sin(ang),y=mid.y+2*Math.cos(ang);
-            props.add([0xe9eeec,0x355270,0xc95742,0x7e98a6][(seed+i)%4],x,y,.55,4,1.8,.86,ang);
-            props.add(0x344b58,x,y,1.14,2.3,1.68,.48,ang);
+          if(j%2&&size>=7){
+            props.add(0x575b64,x,y,4.1,.16,.16,8.2);
+            props.add(0xbec4bf,x,y,8.18,.35,1.4,.2,ang);
           }
         }
       }
-      continue;
-    }
-    const h=kind===3?.02:size||((seed%6)+2)*3.1;
-    const tone=new T.Color([0xfff5e8,0xe6e1d6,0xf5ddbc,0xfffefa,0xe2ebeb][seed%5]);
-    const roof=kind===3?new T.Color(0x8daf77):tone.clone().multiplyScalar(.82);
-    for(const tri of T.ShapeUtils.triangulateShape(points.slice(),[])){
-      for(const i of tri)flat.point(points[i],h,0,0,roof);
-    }
-    if(kind===3){
-      for(let i=0;i<points.length;i+=2)trees.add(0x477d53,points[i].x,points[i].y,3,3.3,3.3,3.5);
-      continue;
-    }
-    const tower=h>36,wall=walls[Number(tower)];
-    for(let i=0;i<points.length;i++){
-      const a=points[i],b=points[(i+1)%points.length];
-      const u=Math.max(1,Math.round(a.distanceTo(b)/3.3))/4,v=Math.max(1,Math.round(h/3.2))/4;
-      for(const j of [0,1,2,2,1,3])wall.point(j%2?b:a,j>1?h:0,j%2?u:0,j>1?v:0,tone);
-    }
-    if(f.radius>6){
-      equipment.add(0xc5c4ba,p.x,p.y,h+.65,3,3,1.3);
-      equipment.add(0xf8f5e9,p.x+2,p.y,h+.65,1.1,1.8,1.3);
-      equipment.add(0x436774,p.x-3,p.y,h+.4,2,1.7,.4);
+      for(let j=5+seed%11;j<len-3;j+=11+(seed*7+i)%18){
+        const left=(seed*37+j*13+i)%7<3;
+        const [x,y]=point(j,size<=5?0:(left?1:-1)*(size/2-1.95));
+        if(!near(x,y))continue;
+        car(props,Math.floor(Math.abs(Math.sin(seed*j+i))*53),x,y,ang+(left?Math.PI:0));
+        floor.shadow(x,y,1.6);
+      }
     }
   }
-  walls.forEach((wall,i)=>wall.draw(group,facade(!!i)));
-  flat.draw(group,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
-  equipment.build(group);
-  props.build(group);trees.build(group,new T.IcosahedronGeometry(1,1));
+  props.build(group);
+  const {geo,material}=foliage();
+  trees.build(group,geo,material);
 }

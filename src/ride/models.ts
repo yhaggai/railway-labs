@@ -7,8 +7,8 @@ export class Batch{
     const transform=new T.Matrix4().makeRotationZ(a).scale(new T.Vector3(w,l,h)).setPosition(x,y,z);
     this.items.push([c,transform]);
   }
-  build(parent:T.Group,geo:T.BufferGeometry=new T.BoxGeometry()){
-    const mesh=new T.InstancedMesh(geo,new T.MeshLambertMaterial(),this.items.length);
+  build(parent:T.Group,geo:T.BufferGeometry=new T.BoxGeometry(),material:T.Material=new T.MeshLambertMaterial()){
+    const mesh=new T.InstancedMesh(geo,material,this.items.length);
     this.items.forEach(([c,m],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(c));});
     mesh.castShadow=mesh.receiveShadow=true;
     parent.add(mesh);
