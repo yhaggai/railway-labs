@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeft,Camera,ChevronDown,Orbit,Pause,Play,TrainFront,View,Map as MapIcon,RotateCcw} from 'lucide-react';
+import {ArrowLeft,Camera,ChevronDown,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
 import {startRide} from './scene.ts';
 import type {RideTarget,View as Preset} from './scene.ts';
 import type {CandidateRoute,TrackingState} from '../tracking.ts';
@@ -11,7 +11,8 @@ type Props={
   index:number;count:number;seek:(i:number)=>void;
 };
 
-function Viewport({target,preset}:{target:RideTarget;preset:{id:Preset}}){
+function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:RideTarget;preset:{id:Preset}}){
+  const overlay=useRef<HTMLDivElement>(null);
   const ref=useRef<HTMLCanvasElement>(null);
   const latest=useRef(target);latest.current=target;
   const controller=useRef<ReturnType<typeof startRide>|null>(null);
@@ -19,20 +20,21 @@ function Viewport({target,preset}:{target:RideTarget;preset:{id:Preset}}){
   useEffect(()=>{
     const canvas=ref.current!;
     try{
-      controller.current=startRide(canvas,()=>latest.current,()=>setWarning('שכבת המבנים לא נטענה'));
+      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('שכבת המבנים לא נטענה'));
     }catch(error){
       console.error(error);setWarning('לא ניתן להפעיל תלת־ממד. יש לפתוח בדפדפן עם תמיכה ב־WebGL 2.');
     }
     return ()=>{controller.current?.dispose();controller.current=null;};
   },[]);
   useEffect(()=>{controller.current?.preset(preset.id);},[preset]);
-  return <><canvas ref={ref} aria-label="מצלמה סביב הרכבת" />{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
+  return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/><div className="above-dot" aria-label="מיקום משוער מעל הקרקע"/>{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
 }
 
 export default function Ride({routes,current,source,initialDemo,enableLive,close,playing,toggle,index,count,seek}:Props){
   const [demo,setDemo]=useState(initialDemo);
   const [moving,setMoving]=useState(true);
-  const [meters,setMeters]=useState(6860);
+  const [street,setStreet]=useState('');
+  const [meters,setMeters]=useState(11285);
   const [variant,setVariant]=useState('3');
   const [preset,setPreset]=useState<{id:Preset}>({id:'chase'});
   const [hint,setHint]=useState(true);
@@ -80,13 +82,13 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const station=arrived??(demo?next?.station.nameHe??'סוף המסלול':current.nextStation??'ממתין לזיהוי');
   const segment=next&&previous&&distance!==null?(distance-previous.position.meters)/(next.position.meters-previous.position.meters):null;
   const progress=arrived?1:demo?segment:current.progress;
-  const presets:[Preset,string,typeof View][]=[['chase','מעקב',Camera],['side','מהצד',View],['aerial','מבט על',MapIcon]];
-  return <div className="ride" dir="rtl" role="dialog" aria-modal="true" aria-label="נסיעה בתלת־ממד">
-    {ready?<Viewport target={{route,meters:distance,playing:run,demo}} preset={preset}/>:
-      <div className="ride-empty"><TrainFront size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>הרכבת תופיע כשיהיה מספיק מידע על המיקום והכיוון.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
+  const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['side','מהצד',View],['aerial','מבט על',MapIcon]];
+  return <div className="ride" dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
+    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,demo}} preset={preset}/>:
+      <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
     <div className="ride-top">
       <div className="ride-modes">
-        <button aria-pressed={!demo} onClick={()=>{enableLive();setDemo(false);}}><i/>{mode}</button>
+        <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);}}><i/>{mode}</button>
         <button aria-pressed={demo} onClick={()=>setDemo(true)}>הדגמה</button>
       </div>
       <button className="ride-close" onClick={close} aria-label="חזרה למעקב"><ArrowLeft size={20}/></button>
@@ -96,15 +98,15 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
       <button title="איפוס מצלמה" aria-label="איפוס מצלמה" onClick={()=>setPreset({id:'chase'})}><RotateCcw size={18}/></button>
     </div>}
     <div className="ride-bottom">
-      {hint&&ready&&<span className="ride-tip"><Orbit size={17}/>גרירה לסיבוב · צביטה לזום</span>}
+      {hint&&ready&&<span className="ride-tip"><Orbit size={17}/>מבט מעל הקרקע · גרירה לסיבוב</span>}
       {demo&&<div className="ride-pick"><ChevronDown size={16}/><select aria-label="מסלול להדגמה" value={variant} onChange={e=>{setVariant(e.target.value);setMeters(55);}}>
         {routes.map(({route,id,line})=><option key={id} value={id}>R{line} · {route.stops[0].station.nameHe} ← {route.stops.at(-1)!.station.nameHe}</option>)}
       </select></div>}
       {(ready||(!demo&&source==='replay'&&count>0))&&<div className="ride-panel">
         <div className="ride-info">
-          <div className="ride-sign"><TrainFront size={22}/></div>
-          <div className="ride-destination"><small>{demo?'הדגמה':mode} · {arrived?'עכשיו בתחנה':'התחנה הבאה'}</small><strong>{station}</strong></div>
-          <div className="ride-readout"><b dir="ltr">{progress!=null?Math.round(progress*100)+'%':'—'}</b><small>{demo?'לאורך המקטע':current.status==='uncertain'&&!current.atStation?'משוער':current.atStation?'הגעה':'במקטע'}</small></div>
+          <div className="ride-sign"><MapPin size={22}/></div>
+          <div className="ride-destination"><small>{demo?'הדגמה':mode} · {arrived?'בתחנה':'בדרך אל'} {station}</small><strong>{ready&&street?'ליד '+street:'העיר שמעליי'}</strong></div>
+          <div className="ride-readout"><b dir="ltr">{progress!=null?Math.round(progress*100)+'%':'—'}</b><small>{demo?'לאורך המקטע':(current.status==='uncertain'||current.progressKind==='estimated')&&!current.atStation?'משוער':current.atStation?'הגעה':'במקטע'}</small></div>
           {(demo||source==='replay')&&<button aria-label={run&&(!demo||meters<end)?'השהיה':'ניגון'} onClick={()=>{
             if(!demo){toggle();return;}
             if(meters>=end){setMeters(0);setMoving(true);}else setMoving(!moving);

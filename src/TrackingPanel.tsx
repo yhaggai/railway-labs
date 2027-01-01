@@ -133,7 +133,7 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
   return <section className="position-card" aria-label="Automatic railway tracking" style={{marginBottom:20,padding:20}}>
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h2 style={{margin:0}}>Railway Tracker <small>· Experimental</small></h2><div><button className="outline" aria-pressed={mode==='live'} onClick={()=>{setMode('live');setPlaying(false);}}>Live</button> <button className="outline" aria-pressed={mode==='replay'} onClick={()=>{if(mode==='live'&&(gpsCount||motionCount))exportLog();setMode('replay');setNotice('');}}>Replay</button></div></div>
     <div style={{direction:'rtl',display:'flex',gap:8,marginTop:14,flexWrap:'wrap'}}>
-      <button className="outline" style={{background:'#18334a',color:'white'}} onClick={()=>setCamera('follow')}>מצלמת תלת־ממד</button>
+      <button className="outline" style={{background:'#18334a',color:'white'}} onClick={()=>setCamera('follow')}>העיר שמעליי</button>
       <button className="outline" onClick={()=>setCamera('demo')}>נסיעת הדגמה</button>
     </div>
     {camera&&<Suspense fallback={<p>טוען תצוגת תלת־ממד…</p>}>

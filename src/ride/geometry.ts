@@ -5,7 +5,7 @@ import type { Coord } from '../model.ts';
 export const local=([lon,lat]:Coord)=>new Vector3((lon-34.8)*94450,(lat-32)*110890,0);
 
 // Keep GTFS chainage (geodesic metres). Extrapolate the last few metres so
-// the rear cars don't stack up at the start or end of a trip.
+// the camera heading remains stable at each end of the trip.
 export function railway(track:Track){
   const p=track.geometry.coordinates.map(local),d=track.cumulative;
   function at(m:number){

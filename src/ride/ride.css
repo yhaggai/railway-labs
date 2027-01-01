@@ -33,3 +33,17 @@
   .ride-cameras{flex-direction:row;top:78px;right:50%;transform:translateX(50%);padding:3px}
   .ride-cameras button{min-width:42px;min-height:38px}
 }
+.city-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden;direction:ltr}
+.city-labels span{position:absolute;top:0;left:0;direction:rtl;padding:5px 10px;white-space:nowrap;box-shadow:0 2px 8px #0b202433;border-radius:9px;font-size:13px;font-weight:bold}
+.city-labels .road{background:#fffef4ec;color:#263745}
+.city-labels .landmark{background:#103f4def;color:white}
+.landmark:after,.road:after{content:'';position:absolute;left:50%;top:100%;margin-left:-1px;width:2px;height:8px;background:inherit}
+.above-dot{position:absolute;pointer-events:none;top:50%;left:50%;transform:translate(-50%,-50%);width:19px;height:19px;border:3px solid white;background:#e72a45;border-radius:100%;box-shadow:0 0 0 9px #e72a4533,0 2px 8px #08263c88}
+.ride-destination{min-width:0}
+.ride-destination strong{font-size:19px;line-height:1.15}
+.ride-sign,.ride-readout{flex-shrink:0}
+.city-labels svg{width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke:#e72a45;stroke-width:4px}
+.city-labels .outline{stroke:#fff;stroke-width:7px;opacity:.78}
+.city-labels .past{opacity:.62}
+.city-labels .ahead{stroke-dasharray:7 7}
+.city-labels .pointer{fill:#e72a45;stroke:#fff;stroke-width:2px}

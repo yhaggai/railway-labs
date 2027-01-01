@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {routes} from '../scripts/benchmark.ts';
 import {local,railway} from '../src/ride/geometry.ts';
+import {nearby,type Place} from '../src/ride/places.ts';
 
 test('3D follows measured chainage on every service, including bends and terminals',()=>{
   for(const {route} of routes){
@@ -31,4 +32,15 @@ test('city data is decodable and includes OSM buildings, streets and green areas
   const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/corridor.gz',import.meta.url))).toString());
   for(const kind of [1,2,3])assert.ok(rows.some(r=>r[0]===kind));
   assert.ok(rows.every(r=>r.length%2===0&&r.length>=(r[0]===2?6:8)&&r.every(Number.isFinite)));
+});
+test('underground fixes locate streets and landmarks on the surface',()=>{
+  const data:Place[]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/places.gz',import.meta.url))).toString());
+  const route=railway(routes[2].route.track);
+  assert.ok(route.underground(11300));
+  const places=nearby(data,route.at(11300));
+  assert.equal(places[0].name,'מנחם בגין');
+  assert.ok(places[0].distance<6);
+  assert.ok(places.some(p=>p.name==='מרכז עזריאלי'&&p.distance<100&&p.kind==='p'));
+  assert.ok(!data.some(([kind,name])=>kind!=='p'&&name.startsWith('מנהרת')));
+  assert.ok(nearby(data,route.at(8500)).some(p=>p.name==='פארק המסילה'));
 });
