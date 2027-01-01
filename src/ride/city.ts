@@ -58,7 +58,7 @@ export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3){
   const floor=ground(features,city.textures,origin);
   group.add(floor.mesh);
   floor.texture.addEventListener('dispose',()=>floor.blocks.dispose());
-  buildings(group,features.filter(f=>f.kind===kind.building),origin,floor.texture,floor.blocks,city.textures.pavement);
+  buildings(group,features.filter(f=>f.kind===kind.building),origin,floor.texture,floor.blocks,city.textures.pavement,city.facades);
   const props=new Batch(),trees=new Batch();
   // Deck, parapets and supports for the mapped pedestrian bridges.
   for(const f of features){

@@ -3,16 +3,15 @@ import {ArrowLeft,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,V
 import {startRide} from './scene.ts';
 import type {RideTarget,View as Preset} from './scene.ts';
 import type {CandidateRoute,TrackingState} from '../tracking.ts';
-import {scanSource,scanTerms,type ScanState} from './scan.ts';
 import './ride.css';
 
 type Props={
   routes:CandidateRoute[];current:TrackingState;source:'live'|'replay';
-  initialDemo:boolean;initialScan:boolean;enableLive:()=>void;close:()=>void;playing:boolean;toggle:()=>void;
+  initialDemo:boolean;enableLive:()=>void;close:()=>void;playing:boolean;toggle:()=>void;
   index:number;count:number;seek:(i:number)=>void;
 };
 
-function Viewport({target,preset,locate,onScan}:{onScan:(status:ScanState)=>void;locate:(name:string)=>void;target:RideTarget;preset:{id:Preset}}){
+function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:RideTarget;preset:{id:Preset}}){
   const overlay=useRef<HTMLDivElement>(null);
   const ref=useRef<HTMLCanvasElement>(null);
   const latest=useRef(target);latest.current=target;
@@ -22,7 +21,7 @@ function Viewport({target,preset,locate,onScan}:{onScan:(status:ScanState)=>void
   useEffect(()=>{
     const canvas=ref.current!;
     try{
-      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('חלק מנתוני העיר לא נטענו'),()=>setLoading(false),onScan);
+      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('חלק מנתוני העיר לא נטענו'),()=>setLoading(false));
     }catch(error){
       console.error(error);setWarning('לא ניתן להפעיל תלת־ממד. יש לפתוח בדפדפן עם תמיכה ב־WebGL 2.');
     }
@@ -32,13 +31,10 @@ function Viewport({target,preset,locate,onScan}:{onScan:(status:ScanState)=>void
   return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/><div className="above-dot" aria-label="מיקום משוער מעל הקרקע"/>{loading&&!warning&&<span className="city-loading" role="status">טוען את העיר…</span>}{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
 }
 
-export default function Ride({routes,current,source,initialDemo,initialScan,enableLive,close,playing,toggle,index,count,seek}:Props){
+export default function Ride({routes,current,source,initialDemo,enableLive,close,playing,toggle,index,count,seek}:Props){
   const [demo,setDemo]=useState(initialDemo);
+  const [hd,setHd]=useState(true);
   const [immersive,setImmersive]=useState(false);
-  const [scan,setScan]=useState(initialScan);
-  const [hd,setHd]=useState(false);
-  const [scanStatus,setScanStatus]=useState<ScanState>(initialScan?'loading':'off');
-  const [info,setInfo]=useState(false);
   const [moving,setMoving]=useState(true);
   const [street,setStreet]=useState('');
   const [meters,setMeters]=useState(11285);
@@ -69,7 +65,7 @@ export default function Ride({routes,current,source,initialDemo,initialScan,enab
     const id=setTimeout(()=>setHint(false),6500);return ()=>clearTimeout(id);
   },[]);
   useEffect(()=>{
-    if(!demo||!moving||!route||!next||(scan&&scanStatus==='loading'))return;
+    if(!demo||!moving||!route||!next)return;
     const departure=performance.now()+(arrived?6000:0);
     const destination=next.position.meters;
     let last=performance.now();
@@ -84,14 +80,14 @@ export default function Ride({routes,current,source,initialDemo,initialScan,enab
       });
     },50);
     return ()=>clearInterval(id);
-  },[demo,moving,route,next,arrived,scan,scanStatus]);
+  },[demo,moving,route,next,arrived]);
   const mode=source==='live'?'מעקב חי':'הקלטה';
   const station=arrived??(demo?next?.station.nameHe??'סוף המסלול':current.nextStation??'ממתין לזיהוי');
   const segment=next&&previous&&distance!==null?(distance-previous.position.meters)/(next.position.meters-previous.position.meters):null;
   const progress=arrived?1:demo?segment:current.progress;
   const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['side','מהצד',View],['aerial','מבט על',MapIcon]];
   return <div className={immersive&&ready?"ride immersive":"ride"} dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
-    {ready?<Viewport locate={setStreet} onScan={setScanStatus} target={{route,meters:distance,playing:run,demo,scan,hd}} preset={preset}/>:
+    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,demo,hd}} preset={preset}/>:
       <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
     {ready&&<button className="ride-expand" onClick={()=>setImmersive(!immersive)}
       aria-label={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'} title={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'}>
@@ -99,27 +95,15 @@ export default function Ride({routes,current,source,initialDemo,initialScan,enab
     </button>}
     <div className="ride-top">
       <div className="ride-modes">
-        <button aria-pressed={!demo} onClick={()=>{if(demo){setStreet('');setScan(false);setHd(false);setInfo(false);}enableLive();setDemo(false);}}><i/>{mode}</button>
+        <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);}}><i/>{mode}</button>
         <button aria-pressed={demo} onClick={()=>setDemo(true)}>הדגמה</button>
       </div>
       <button className="ride-close" onClick={close} aria-label="חזרה למעקב"><ArrowLeft size={20}/></button>
     </div>
     {ready&&<div className="ride-cameras">
       {presets.map(([id,title,Icon])=><button key={id} title={title} aria-label={title} aria-pressed={preset.id===id} onClick={()=>setPreset({id})}><Icon size={20}/></button>)}
+      <button className="ride-hd" title={hd?'מעבר למצב חסכוני':'הפעלת איכות גבוהה'} aria-label="איכות גבוהה HD" aria-pressed={hd} onClick={()=>setHd(value=>!value)}>HD</button>
       <button title="איפוס מצלמה" aria-label="איפוס מצלמה" onClick={()=>setPreset({id:'chase'})}><RotateCcw size={18}/></button>
-    </div>}
-    {ready&&<div className="ride-layers">
-      <div className="scan-controls">
-        <button aria-label="סריקה עירונית" aria-pressed={scan} onClick={()=>{
-          if(scan){setScan(false);setHd(false);setInfo(false);}else setInfo(!info);
-        }}><i/> {scan?(scanStatus==='visible'?'סריקה והדמיה':scanStatus==='outside'?'מחוץ לכיסוי · הדמיה':scanStatus==='offline'?'סריקה לא זמינה · הדמיה':'טוען סריקה…'):'סריקה עירונית'}</button>
-        {scan&&scanStatus==='visible'&&<button aria-label="HD · סריקה באיכות גבוהה" title="איכות גבוהה · צריכת נתונים מוגברת" aria-pressed={hd} onClick={()=>setHd(!hd)}>HD</button>}
-      </div>
-      {info&&<div className="scan-info">
-        <strong>מרכז תל אביב בתלת־ממד</strong>
-        <p>ניסוי לצפייה לא מסחרית. הסריקה נטענת מ־ArcGIS וצורכת נתונים, במיוחד במצב HD. הבקשות לאריחים עשויות לחשוף את אזור הנסיעה. בהיעדר כיסוי תוצג ההדמיה המקומית.</p>
-        <button onClick={()=>{setInfo(false);setScan(true);}}>הפעלת סריקה</button>
-      </div>}
     </div>}
     <div className="ride-bottom">
       {hint&&ready&&<span className="ride-tip"><Orbit size={17}/>מבט מעל הקרקע · גרירה לסיבוב</span>}
@@ -139,7 +123,7 @@ export default function Ride({routes,current,source,initialDemo,initialScan,enab
         {demo||source==='replay'?<input type="range" aria-label="מיקום בנסיעה" min={0} max={demo?end:count-1} step={demo?'any':1} value={demo?meters:index}
           onChange={e=>demo?setMeters(+e.target.value):seek(+e.target.value)}/>:progress!==null&&<progress max="1" value={progress}/>}
       </div>}
-      <span className="ride-credit" dir="ltr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>{scan?<> · <a href={scanTerms} target="_blank" rel="noreferrer">Esri</a></>:" · TLV3D"} · <a href={scan?scanSource:"https://opendatasource.tel-aviv.gov.il/"} target="_blank" rel="noreferrer">עיריית תל אביב־יפו</a></span>
+      <span className="ride-credit" dir="ltr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · TLV3D · <a href="https://opendatasource.tel-aviv.gov.il/" target="_blank" rel="noreferrer">עיריית תל אביב־יפו</a></span>
     </div>
   </div>;
 }

@@ -1,127 +1,111 @@
 import * as T from 'three';
-import {type Feature,inside} from './geodata.ts';
+import {type City,type Feature,inside} from './geodata.ts';
+import {facade,facadeLayout} from './facades.ts';
 import {Batch} from './models.ts';
 import {extent} from './ground.ts';
 
-// A deterministic set of window bays. Their scale is in storeys, even on
-// cylindrical towers with short polygon edges.
-function bays(style:number){
-  const c=document.createElement('canvas');c.width=c.height=768;
-  const ctx=c.getContext('2d')!;
-  const rect=(paint:string,x:number,y:number,w:number,h:number)=>{
-    ctx.fillStyle=paint;ctx.fillRect(x,y,w,h);
-  };
-  const tower=style<2;
-  let s=3127;
-  const rand=()=>((s=Math.imul(1664525,s)+1013904223>>>0)/4294967296);
-  rect(tower?'#83929c':'#f4f0e8',0,0,c.width,c.height);
-  for(let y=0;y<c.height;y+=64)for(let x=0;x<c.width;x+=64){
-    if(tower){
-      const panel=style===1;
-      rect(panel?'#b2b8ba':'#455765',x,y,64,64);
-      rect('#263744',x+1,y+2,62,panel?46:57);
-      const light=rand();
-      const shade=light<.04?'#d6c4a3':light<.33?'#74878e':light<.67?'#657886':'#516671';
-      rect(shade,x+2,y+3,60,panel?43:54);
-      rect('#233a4c68',x+2,y+4,60,6);
-      if(light>.55)rect('#d7d9d242',x+2,y+3,60,rand()*28);
-      rect('#203442',x+30,y+2,4,panel?46:56);
-      rect('#e3e9e7',x+31,y,1,58);
-      rect('#d4dadd',x,y,panel?4:1.8,64);
-      rect('#353e48',x,y+58,64,5);
-      rect('#f1ebd6',x,y+55,64,panel?4:1.5);
-      if(panel)rect('#687379',x,y+48,64,2);
-    }else{
-      const shade=rand();
-      rect('rgba(135,112,96,'+rand()*.15+')',x,y,64,64);
-      rect('#968d83',x+9,y+12,46,35);rect('#474748',x+11,y+14,43,31);
-      rect(shade<.45?'#40535e':'#768a90',x+12,y+16,41,28);
-      rect('#27293088',x+12,y+16,41,6);
-      if(shade>.66)rect('#c2c9c6',x+12,y+16,13,28);
-      rect('#f2efe3',x+31,y+14,2,31);
-      if(shade<.3){
-        const h=shade<.15?28:15;
-        rect('#eee9dd',x+11,y+14,43,h);
-        for(let b=1;b<h;b+=3)rect('#b5aea0',x+11,y+14+b,43,1);
-      }
-      rect('#48443e66',x+6,y+45,52,5);
-      rect('#fffef7',x+6,y+44,52,2);
-      if(style===3){
-        rect('#6f675c',x,y+58,64,5);rect('#fffef4',x,y+53,64,5);
-        rect('#415661ac',x+1,y+38,62,15);rect('#4d5455',x,y+36,64,2);
-        for(let b=1;b<64;b+=15)rect('#616764',x+b,y+36,1.7,17);
-      }
-    }
-  }
-  return c;
-}
-const patterns:HTMLCanvasElement[]=[];
-function wallMaterial(style:number,streets:T.Texture,blocks:T.Texture,origin:T.Vector2){
-  const map=new T.CanvasTexture(patterns[style]??=bays(style));
-  map.colorSpace=T.SRGBColorSpace;
-  map.wrapS=map.wrapT=T.RepeatWrapping;
-  map.anisotropy=4;
-  const material=new T.MeshLambertMaterial({side:T.DoubleSide,map,vertexColors:true});
-  if(style>=2)return material;
-  // Reflect the street texture at the ray's ground intersection, with small
-  // deviations per glazing panel. Blend to the sky near grazing angles.
-  material.customProgramCacheKey=()=>'ride-glass';
+function wallMaterial(atlas:City['facades'],streets:T.Texture,blocks:T.Texture,origin:T.Vector2){
+  const material=new T.MeshLambertMaterial({vertexColors:true,shadowSide:T.DoubleSide});
+  material.customProgramCacheKey=()=>'ride-facades-v2';
   material.onBeforeCompile=shader=>{
+    shader.uniforms.facades={value:atlas.map};
+    shader.uniforms.detailed=atlas.detailed;
     shader.uniforms.blocks={value:blocks};
     shader.uniforms.streets={value:streets};
     shader.uniforms.patchCenter={value:origin};
-    shader.vertexShader='varying vec3 vSite;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n vSite = position;');
-    shader.fragmentShader='varying vec3 vSite; uniform vec2 patchCenter; uniform sampler2D streets; uniform sampler2D blocks;\n'+shader.fragmentShader.replace(
-      '#include <opaque_fragment>',`
-        vec3 N = inverseTransformDirection(normal,viewMatrix);
-        vec3 V = normalize(cameraPosition-vSite);
-        vec3 ray = reflect(-V,N);
-        float fresnel = pow(1.0-clamp(dot(N,V),0.0,1.0),4.0);
-        vec2 pane = floor(vMapUv*vec2(24.0,12.0));
-        float jitter = fract(sin(dot(pane,vec2(1.57,17.65)))*777.3);
-        ray.xy += (jitter-.5)*.038;
-        float d = vSite.z/max(-ray.z,.075);
-        vec2 uv = .5+(vSite.xy-patchCenter+ray.xy*d)/${extent.toFixed(1)};
-        vec3 below = texture2D(streets,clamp(uv,.01,.99),.9).rgb;
-        // March only over the glass pixels, across nearby roofs. A coarse
-        // sample suffices because curtain wall panels have slightly different normals.
-        float travel = 3.0;
-        float hit = 0.;
-        for (int i=0;i<12;i++){
-          if(travel>=d)break;
-          vec3 p = vSite + ray*travel;
-          vec2 local = .5+(p.xy-patchCenter)/${extent.toFixed(1)};
-          if(any(greaterThan(abs(local-.5),vec2(.5))))break;
-          vec2 block = texture2D(blocks,local).rg;
+    shader.vertexShader=`
+      attribute float facadeIndex;
+      varying vec3 vSite;
+      varying vec3 vBay;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vSite = position;
+      vBay = vec3(uv, facadeIndex);
+    `);
+    shader.fragmentShader=`
+      varying vec3 vSite;
+      varying vec3 vBay;
+      uniform vec2 patchCenter;
+      uniform sampler2D streets;
+      uniform sampler2D blocks;
+      uniform highp sampler2DArray facades;
+      uniform bool detailed;
+      const float span = ${extent.toFixed(1)};
+
+      // Follow a reflected ray through the local height field. Ground and
+      // neighbours move with the camera without a second scene render.
+      vec3 surroundings(vec3 ray, float distanceToGround, out float hit) {
+        hit = 0.;
+        vec2 start = (vSite.xy - patchCenter)/span + .5;
+        vec2 duv = ray.xy/span;
+        float travel = 4.;
+        for (int i=0;i<8;i++){
+          if(travel >= distanceToGround) break;
+          vec2 local = start + duv*travel;
+          if(any(greaterThan(abs(local-.5),vec2(.5)))) break;
+          vec2 block = textureLod(blocks,local,0.).rg;
+          float z = vSite.z+ray.z*travel;
           float height = block.r*255.;
-          if(p.z < height && p.z>0.){
-            vec2 st = vec2((p.x+.7*p.y)/3.7,p.z/3.35);
-            float pane = smoothstep(.16,.21,fract(st.x))*smoothstep(.20,.25,fract(st.y));
-            below = mix(vec3(.39,.42,.45),vec3(.085,.14,.20),pane)*(.55+block.g*.8);
-            if(p.z > height-travel*.18)below=vec3(.56,.51,.44);
-            hit=1.;
-            break;
+          if(z < height && z>0.){
+            hit = 1.;
+            if(z > height-travel*.18) return vec3(.50,.46,.41);
+            vec2 point = vSite.xy + ray.xy*travel;
+            vec2 window = fract(vec2((point.x+.7*point.y)/3.7,z/3.35));
+            float pane = smoothstep(.10,.22,window.x)*smoothstep(.12,.25,window.y);
+            return mix(vec3(.41,.45,.5),vec3(.06,.13,.18),pane)*(.56+block.g*.74);
           }
-          travel=travel*1.32+2.;
+          travel = travel*(detailed?1.64:2.25)+2.;
         }
-        float haze = smoothstep(0.0,235.0,d)*(1.0-.7*hit);
-        float altitude = smoothstep(4.0,130.0,vSite.z);
-        float west = max(0.0,dot(normalize(ray.xy),normalize(vec2(-1.0,-.55))));
-        vec3 horizon = mix(vec3(.37,.63,.88),vec3(1.0,.67,.32),pow(west,5.0));
-        vec3 reflection = mix(below*vec3(.48,.74,.97),horizon,(.08+.63*haze)*(.32+.68*altitude));
-        float glint = pow(max(dot(ray,normalize(vec3(-1.,-.55,.44))),0.),55.);
-        outgoingLight = outgoingLight*(.60+.14*jitter) + reflection*(.49+.36*fresnel)*(.62+.38*altitude)
-           + vec3(1.,.70,.30)*glint;
+        vec2 uv = clamp(start + duv*distanceToGround,.01,.99);
+        return textureLod(streets,uv,1.).rgb;
+      }
+    `+shader.fragmentShader.replace('#include <map_fragment>',`
+        vec4 bay = texture(facades, vBay, -.36);
+        diffuseColor.rgb *= bay.rgb;
+      `).replace('#include <opaque_fragment>',`
+        // Reflectivity lives in the spare alpha channel. A filtered coverage
+        // value keeps thin window frames from flickering as the train moves.
+        vec2 cell = vBay.xy*vec2(16.,4.);
+        float detail = 1.-smoothstep(.25,1.,length(fwidth(cell)));
+        if (bay.a>.025) {
+          vec3 N = inverseTransformDirection(normal,viewMatrix);
+          vec3 V = normalize(cameraPosition-vSite);
+          vec3 ray = reflect(-V,N);
+          float f = 1.-clamp(dot(N,V),0.,1.);
+          float fresnel = f*f*f*f;
+          float jitter = (fract(sin(dot(floor(cell),vec2(1.57,17.65)))*777.3)-.5)*detail;
+          ray.xy += jitter*.028;
+          float d = vSite.z/max(-ray.z,.075);
+          float altitude = smoothstep(4.,135.,vSite.z);
+          float west = max(0.,dot(normalize(ray.xy),normalize(vec2(-1.,-.55))));
+          vec3 sky = mix(vec3(.38,.67,.94),vec3(1.,.69,.38),pow(west,5.));
+          float glint = pow(max(dot(ray,normalize(vec3(-1.,-.55,.44))),0.),56.);
+          vec3 reflection = sky;
+          if(vBay.z<1.5){
+            float hit = 0.;
+            vec3 below = surroundings(ray,d,hit);
+            float haze = smoothstep(0.,235.,d)*(1.-.76*hit);
+            reflection = mix(below*vec3(.44,.75,1.),sky,(.085+.65*haze)*(.32+.68*altitude));
+          }else{
+            // Recessed domestic windows mainly catch the sky and balcony edge.
+            reflection *= .16 + .25*fresnel + .12*altitude;
+          }
+          float strength = (.80+.42*fresnel)*(.66+.34*altitude);
+          vec3 litGlass = outgoingLight*(.51+.16*jitter) + reflection*strength
+            + vec3(1.,.74,.38)*glint;
+          outgoingLight = mix(outgoingLight,litGlass,sqrt(bay.a));
+        }
         #include <opaque_fragment>`);
   };
   return material;
 }
 
 function surfaces(){
+  const layers:number[]=[];
   const verts:number[]=[],uv:number[]=[],colors:number[]=[];
   return {
-    point(p:T.Vector2,z:number,u:number,v:number,col:T.Color,light=1){
+    point(p:T.Vector2,z:number,u:number,v:number,col:T.Color,light=1,style?:number){
+      if(style!==undefined)layers.push(style);
       verts.push(p.x,p.y,z);uv.push(u,v);colors.push(col.r*light,col.g*light,col.b*light);
     },
     draw(group:T.Group,mat:T.Material){
@@ -129,39 +113,43 @@ function surfaces(){
       geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));
       geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      if(layers.length)geo.setAttribute('facadeIndex',new T.Uint8BufferAttribute(layers,1));
       geo.computeVertexNormals();
       const mesh=new T.Mesh(geo,mat);
+      // Draw the reflective surfaces last so roofs hide costly glass fragments.
+      if(layers.length)mesh.renderOrder=1;
       mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
     }
   };
 }
-export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,ground:T.Texture,blocks:T.Texture,pavement:ImageBitmap|null){
-  const walls=Array.from({length:4},surfaces),flat=surfaces();
+export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,ground:T.Texture,blocks:T.Texture,pavement:ImageBitmap|null,atlas:City['facades']){
+  const wall=surfaces(),flat=surfaces();
   const equipment=new Batch();
   for(const f of features){
     const {points,center:p,size:h,seed}=f;
     const near=p.distanceTo(origin)<245;
     const tower=h>37;
-    const style=tower?(h>=145||seed%3===0?1:0):seed%2+2;
-    const tone=new T.Color(tower?[0xacc7e0,0xc0d5e4,0xe3ebf0,0x93c7d0,0xf4ede1][seed%5]:
+    const layout=facadeLayout(f);
+    const {style,floors}=layout;
+    const tone=new T.Color(layout.commercial?[0xacc7e0,0xc0d5e4,0xe3ebf0,0x93c7d0,0xf4ede1][seed%5]:
       [0xfff5ea,0xe9e8df,0xe4cfb7,0xfffcf9,0xe2e9ec,0xd8ccbc][seed%6]);
     const roofTint=new T.Color([0xb3b0a9,0xe2dfda,0xbcb8ab,0xc3c1bb,0x92989a][seed%5]);
     if(pavement)roofTint.multiply(new T.Color().setRGB(3.9,5.3,8.2));
     for(const tri of T.ShapeUtils.triangulateShape(points.slice(),[])){
       for(const i of tri)flat.point(points[i],h,points[i].x/25,points[i].y/25,roofTint);
     }
-    const wall=walls[style];
-    const v=Math.max(1,Math.round(h/(tower?3.68:3.18)))/12;
-    let offset=0;
+    const clockwise=T.ShapeUtils.isClockWise(points);
+    const order=clockwise?[0,2,1,2,3,1]:[0,1,2,2,1,3];
+    let offset=layout.u;
     for(let i=0;i<points.length;i++){
       const a=points[i],b=points[(i+1)%points.length],len=a.distanceTo(b);
-      const u=Math.max(1,Math.round(len/(tower?2.65:3.38)))/12;
+      const u=layout.width(len);
       // Occlusion along the lower storeys fades with height.
       const shadeHeight=Math.min(10,h*.65);
       for(const [lo,hi,brightness] of [[0,shadeHeight,.43],[shadeHeight,h,.88]]){
-        for(const j of [0,1,2,2,1,3]){
+        for(const j of order){
           const z=j>1?hi:lo;
-          wall.point(j%2?b:a,z,offset+(j%2?u:0),v*z/h,tone,j>1?(hi===h?1:.88):brightness);
+          wall.point(j%2?b:a,z,offset+(j%2?u:0),layout.v(z),tone,j>1?(hi===h?1:.88):brightness,style);
         }
       }
       offset+=u;
@@ -169,12 +157,11 @@ export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,grou
       const angle=Math.atan2(b.y-a.y,b.x-a.x);
       const x=(a.x+b.x)/2,y=(a.y+b.y)/2;
       equipment.add(tower?0xc6cbcd:0xede9db,x,y,h+.33,len+.1,.33,.76,angle);
-      if(style===3&&len>9&&h>=8&&p.distanceTo(origin)<145){
+      if(style===facade.balconies&&len>9&&h>=8&&p.distanceTo(origin)<145){
         // Projecting balcony slabs, with the glazing set back from the edge.
-        const outward=T.ShapeUtils.isClockWise(points)?1:-1;
+        const outward=clockwise?1:-1;
         const dx=-Math.sin(angle)*outward,dy=Math.cos(angle)*outward;
         const width=Math.min(len*.7,12);
-        const floors=Math.round(h/3.18);
         for(let floor=1;floor<floors;floor++){
           const z=h*floor/floors;
           equipment.add(0xdedcd4,x+.72*dx,y+.72*dy,z,width,1.56,.28,angle);
@@ -210,7 +197,7 @@ export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,grou
       }
     }
   }
-  walls.forEach((w,i)=>w.draw(group,wallMaterial(i,ground,blocks,origin)));
+  wall.draw(group,wallMaterial(atlas,ground,blocks,origin));
   const map=pavement&&new T.Texture(pavement);
   if(map){
     map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;

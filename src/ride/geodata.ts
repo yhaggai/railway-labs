@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {facadeAtlas} from './facades.ts';
 export async function database<T>(name:string,signal:AbortSignal):Promise<T>{
   const res=await fetch('/ride/'+name+'.gz',{signal});
   if(!res.ok||!res.body)throw Error('City layer unavailable');
@@ -82,7 +83,8 @@ export async function loadCity(signal:AbortSignal){
     surface('concrete_floor_worn_02',signal),surface('aerial_asphalt_01',signal),surface('aerial_grass_rock',signal)
   ]);
   const textures={pavement,asphalt,grass};
-  return {features:scenery(osm,heights),crowns,textures,
-    dispose(){for(const image of Object.values(textures))image?.close();}};
+  const facades={map:facadeAtlas(),detailed:{value:true}};
+  return {features:scenery(osm,heights),crowns,textures,facades,
+    dispose(){facades.map.dispose();for(const image of Object.values(textures))image?.close();}};
 }
 export type City=Awaited<ReturnType<typeof loadCity>>;

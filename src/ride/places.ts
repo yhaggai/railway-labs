@@ -45,7 +45,7 @@ export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
       const v=new T.Vector3(point.x,point.y,2).project(camera);
       const x=(v.x+1)*w/2,y=(1-v.y)*h/2;
       const width=point.name.length*7+26;
-      if(Math.abs(v.z)>1||x<width/2+8||x>w-width/2-8||y<(w<=700&&h>550?200:90)||y>h-205)continue;
+      if(Math.abs(v.z)>1||x<width/2+8||x>w-width/2-8||y<(w<660?152:90)||y>h-205)continue;
       if(used.some(a=>Math.abs(x-a.x)<(width+a.width)/2+12&&Math.abs(y-a.y)<53))continue;
       const tag=tags[count++];
       if(tag.textContent!==point.name)tag.textContent=point.name;
