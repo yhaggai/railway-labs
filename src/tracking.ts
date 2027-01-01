@@ -9,7 +9,7 @@ export type CandidateRoute = { id:string; line?:string; route:Route };
 export type TrackingState = {
   status:'searching'|'possible'|'tracking'|'uncertain'|'not-detected';
   routeId:string|null; nextStation:string|null; previousStation:string|null;
-  progressKind:'gps'|'estimated'|null; progress:number|null; meters:number|null; speed:number|null; confidence:number;
+  progressKind:'gps'|'estimated'|'arrived'|null; progress:number|null; meters:number|null; speed:number|null; confidence:number;
   level:'underground'|'surface'|'unknown'; etaSeconds:number|null;
   stationConfidence:number; positionConfidence:number; uncertaintyMeters:number|null;
   direction:string|null; candidates:string[]; motionState:string; gpsAge:number|null;
@@ -36,6 +36,7 @@ export class TrackingEngine {
   private movingSeconds=0;
   private departureTime=-Infinity;
   private runningTime=0;
+  private approachAnchor:{station:number;run:number;remaining:number}|null=null;
   private coarse:Observation|null=null;
   private platformSince=Infinity;
   private platformId:number|null=null;
@@ -79,6 +80,7 @@ export class TrackingEngine {
     }
     if(input.type==='gps')this.observe(input);
     this.detectStop();
+    this.updateApproach();
     return this.state();
   }
   private reset(reason:string){
@@ -209,6 +211,24 @@ export class TrackingEngine {
     const advance=Math.min(age,6)*this.speed+Math.max(0,this.movingSeconds-6)*cruise;
     return Math.min(next.position.meters-.1,base+advance);
   }
+  // Underground fixes often jump from one platform to the next. Use the first
+  // destination fix as a distance bound, not as proof of arrival. Only active
+  // motion advances this estimate. Repeated platform fixes don't restart it.
+  private updateApproach(){
+    const m=this.matches[0];
+    const leg=m&&this.leg(m);
+    const stop=m&&this.platform(m);
+    if(!leg||!stop||this.dwell!==null||stop.position.meters!==leg.end){
+      this.approachAnchor=null;
+      return;
+    }
+    if(this.approachAnchor?.station!==stop.station.id){
+      this.approachAnchor={
+        station:stop.station.id,run:this.runningTime,
+        remaining:Math.max(leg.end-m.meters,this.fix!.accuracy+m.offset)
+      };
+    }
+  }
   private detectStop(){
     const m=this.matches[0];
     if(!m||!this.fix||this.off||this.now-this.fix.time>180)return;
@@ -275,28 +295,42 @@ export class TrackingEngine {
     });
     const gpsUncertainty=this.fix.accuracy+m.offset+age*5;
     const leg=this.leg(m);
-    const coasting=leg&&this.dwell===null&&next&&!this.platform(m)&&
-      (age>8||this.fix.speed==null&&Math.abs(m.meters-leg.start)<115);
-    const estimated=coasting&&fresh&&this.now-this.lastRun<6&&leg.elapsed<leg.seconds*1.2&&
-      leg.elapsed>=5&&!ambiguous&&this.off===0&&pos<leg.end&&pos>=leg.start;
+    const approach=this.approachAnchor;
+    const coasting=leg&&this.dwell===null&&next&&
+      (age>8||(this.fix.speed==null||this.fix.time<=(this.event?.time??-Infinity))&&Math.abs(m.meters-leg.start)<115);
+    const inbound=leg&&next?.position.meters===leg.end&&this.dwell===null&&!ambiguous;
+    const approaching=inbound&&approach&&age<12&&this.fix.speed==null;
+    const estimated=inbound&&fresh&&(approaching||coasting&&this.now-this.lastRun<6&&
+      leg.elapsed<leg.seconds*1.3&&pos>=leg.start);
     const uncertaintyMeters=Math.round(coasting?Math.max(gpsUncertainty,leg.length*.2):gpsUncertainty);
     const precise=!this.off&&!coasting&&age<=10&&uncertaintyMeters<=60&&Math.abs(pos-m.meters)<=65;
     const stationConfidence=this.dwell!==null?clamp(.95-age/240):!next||ambiguous?0:clamp(.94-age/240);
     const length=next?next.position.meters-previous.position.meters:0;
     let progress:number|null=null;
-    if(estimated){
-      // Five-point steps communicate rough progress. Only a stop can end the leg.
-      progress=Math.min(.9,Math.max(.05,Math.round((pos-leg.start)/leg.length*20)/20));
-    }else if(precise&&next&&!ambiguous&&this.dwell===null&&length>0&&
-      next.position.meters-pos>Math.max(35,uncertaintyMeters)){
-      progress=clamp((pos-previous.position.meters)/length);
+    if(this.dwell!==null){
+      // Completion belongs to the arriving train, never to the outbound leg.
+      progress=1;
+    }else if(estimated){
+      let fraction=(pos-leg.start)/leg.length;
+      if(approaching){
+        const moving=this.runningTime-approach.run;
+        const remaining=approach.remaining-moving*Math.min(8,leg.length/leg.seconds);
+        // Blend a sparse position correction over active motion, not wall time.
+        const target=Math.max(leg.fraction,1-remaining/leg.length);
+        fraction=leg.fraction+(target-leg.fraction)*clamp(moving/3);
+      }else if(Math.abs(m.meters-leg.start)<115){
+        fraction=leg.fraction;
+      }
+      progress=Math.min(.99,clamp(fraction));
+    }else if(precise&&next&&!ambiguous&&length>0&&(this.fix.speed!=null||!this.platform(m))){
+      progress=Math.min(.99,clamp((pos-previous.position.meters)/length));
     }
     const reason=this.dwell!==null?'Platform hold — waiting for departure':estimated?'Estimated from departure, vibration and running time':ambiguous?'Shared track — waiting for branch evidence':age>10?
       'GPS gap — motion and scheduled segment time':this.reason;
     return {...base,status:precise?'tracking':'uncertain',routeId:m.source.id,meters:pos,
       direction:stops[0].station.sortOrder>stops.at(-1)!.station.sortOrder?'Eastbound':'Westbound',
       previousStation:previous.station.nameHe,nextStation:ambiguous?null:next?.station.nameHe??null,
-      progressKind:progress===null?null:estimated?'estimated':'gps',atStation:this.dwell!==null?previous.station.nameHe:null,progress,reason,
+      progressKind:progress===null?null:this.dwell!==null?'arrived':estimated?'estimated':'gps',atStation:this.dwell!==null?previous.station.nameHe:null,progress,reason,
       stationConfidence,confidence:stationConfidence,positionConfidence:estimated?Math.min(.45,clamp(1-uncertaintyMeters/leg.length)):clamp(1-uncertaintyMeters/100),
       uncertaintyMeters,speed:this.dwell!==null?0:precise?this.speed:null,level:track.levelAt(pos),
       etaSeconds:estimated?Math.max(1,leg.seconds*(leg.end-pos)/leg.length):next&&!ambiguous&&this.dwell===null?Math.max(0,(next.position.meters-pos)/

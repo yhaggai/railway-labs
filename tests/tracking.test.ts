@@ -91,7 +91,8 @@ test('coarse station evidence cannot localize alone; platform jitter cannot star
   for(let i=0;i<4;i++){
     const held=fix(86+i*4,2,70+i*8,25,i===3?3.2:null);
     assert.equal(held.atStation,west.stops[2].station.nameHe);
-    assert.equal(held.progress,null);
+    assert.equal(held.progress,1);
+    assert.equal(held.progressKind,'arrived');
     motion(87+i*4,.07);
   }
   for(let i=100;i<=103;i++)assert.equal(motion(i,.7).event?.type,'arrival');
@@ -107,4 +108,39 @@ test('coarse station evidence cannot localize alone; platform jitter cannot star
   assert.equal(engine.state().progressKind,'estimated');
   assert.ok(engine.state().progress!>projected.progress!);
   assert.equal(engine.ingest({type:'tick',time:162}).progress,null);
+});
+
+test('tunnel progress survives the destination fix and reaches 100% only on arrival',()=>{
+  const engine=new TrackingEngine(routes);
+  const west=routes[5].route;
+  const gps=(time:number,index:number,offset=0)=>{
+    const [longitude,latitude]=west.track.at(west.stops[index].position.meters+offset).coordinates;
+    return engine.ingest({type:'gps',time,latitude,longitude,accuracy:20,speed:null});
+  };
+  const move=(time:number,acceleration=.55)=>engine.ingest({type:'motion',time,acceleration,rotation:1});
+  gps(0,1);
+  const arrival=gps(110,2);
+  assert.equal(arrival.progressKind,'arrived');
+  assert.equal(arrival.progress,1);
+  for(let t=111;t<=135;t++)move(t,.05);
+  for(let t=136;t<=220;t++)move(t);
+  const before=engine.state();
+  assert.equal(before.nextStation,west.stops[3].station.nameHe);
+  assert.equal(before.progressKind,'estimated');
+  assert.ok(before.progress!>.5&&before.progress!<1);
+  const approach=gps(220,3,64);
+  assert.equal(approach.progress,before.progress);
+  let last=approach.progress!;
+  for(let t=221;t<=224;t++){
+    const state=move(t);
+    assert.equal(state.progressKind,'estimated');
+    assert.ok(state.progress!==null&&state.progress>=last&&state.progress<1);
+    last=state.progress;
+  }
+  assert.ok(last>before.progress!);
+  for(let t=225;t<=230;t++)move(t,.05);
+  assert.equal(engine.state().atStation,west.stops[3].station.nameHe);
+  assert.equal(engine.state().progress,1);
+  assert.equal(engine.state().progressKind,'arrived');
+  assert.equal(gps(231,3,75).progress,1);
 });

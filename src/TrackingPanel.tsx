@@ -124,7 +124,8 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
       {current.atStation&&current.nextStation&&<p>אחרי היציאה · {current.nextStation}</p>}
       {current.progressKind==='estimated'&&<p style={{color:'#92520a'}}>התקדמות משוערת לפי תנועה וזמן נסיעה</p>}
       <p dir="ltr">{current.direction} {current.candidates.length>0&&' · '+[...new Set(current.candidates.map(id=>'R'+routes.find(r=>r.id===id)?.line))].join(' / ')}</p>
-      {percent!==null&&<progress aria-label="התקדמות לתחנה הבאה" max={100} value={percent??0} style={{width:'100%',height:18,accentColor:current.progressKind==='estimated'?'#b45309':'#df464d'}}/>}
+      {percent!==null&&<progress aria-label={current.atStation?'הגעה לתחנה':'התקדמות לתחנה הבאה'} max={100} value={percent??0} style={{width:'100%',height:18,accentColor:current.atStation?'#047857':current.progressKind==='estimated'?'#b45309':'#df464d'}}/>}
+      {current.atStation&&<strong style={{color:'#047857'}}>הגענו · {percent}%</strong>}
       {!current.atStation&&<div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>{current.previousStation??'—'}</span><strong>{percent===null?'—':(current.progressKind==='estimated'?'כ־':'')+percent+'%'}</strong><span>{current.nextStation??'—'}</span></div>}
       <div style={{display:'flex',justifyContent:'space-around',gap:12,marginTop:24,flexWrap:'wrap'}}>
         <div>מהירות משוערת<br/><strong>{current.speed===null?'—':Math.round(current.speed*3.6)+' קמ״ש'}</strong></div>
