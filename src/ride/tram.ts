@@ -17,13 +17,14 @@ const halfUnit=17.39;
 // One vertex-coloured mesh per rigid section. Local +X points towards the cab.
 function section(length:number,cab:boolean,pantograph:boolean){
   const parts:T.BufferGeometry[]=[];
+  const surfaceType=(colour:number)=>colour===glass?1:colour===0xfffadc?2:0;
   function paint(geometry:T.BufferGeometry,colour:number){
     const count=geometry.getAttribute('position').count;
     const colors=new T.BufferAttribute(new Float32Array(count*3),3);
     const c=new T.Color(colour);
     for(let i=0;i<count;i++)colors.setXYZ(i,c.r,c.g,c.b);
     geometry.setAttribute('color',colors);
-    const finish=colour===glass?1:colour===0xfffadc?2:0;
+    const finish=surfaceType(colour);
     geometry.setAttribute('finish',new T.BufferAttribute(new Float32Array(count).fill(finish),1));
     parts.push(geometry);
   }
@@ -39,17 +40,32 @@ function section(length:number,cab:boolean,pantograph:boolean){
   box(white,middle,0,3.16,bodyLength-.05,2.57,.51,.22);
   box(metal,middle,0,3.43,bodyLength-.9,1.82,.09);
   for(const side of [-1,1]){
-    box(black,middle,side*1.324,1.89,bodyLength-.34,.024,1.43);
     const door=middle-(cab?1.94:0);
+    // Leave a painted pillar between each door and the adjacent glazing.
     for(const half of [-1,1]){
-      box(black,door+half*.38,side*1.334,1.51,.75,.04,2.27);
-      box(glass,door+half*.38,side*1.36,1.82,.65,.02,1.45);
-      box(metal,door+half*.38,side*1.36,.48,.68,.02,.055);
+      const leaf=door+half*.365;
+      box(black,leaf,side*1.334,1.51,.72,.04,2.29);
+      box(glass,leaf,side*1.36,1.55,.635,.02,2.06);
+      box(metal,leaf,side*1.36,.41,.68,.02,.055);
+      box(0x585c61,leaf,side*1.375,2.32,.62,.012,.021);
     }
-    for(let i=0;i<4;i++){
-      const x=middle+(i-1.5)*(bodyLength-.42)/4;
-      if(Math.abs(x-door)<1.1)continue;
-      box(glass,x,side*1.34,1.91,(bodyLength-.64)/4,.02,1.30);
+    function windowBay(left:number,right:number){
+      const width=right-left;
+      if(width<.4)return;
+      const panes=Math.ceil(width/2.15);
+      box(black,(left+right)/2,side*1.329,1.96,width,.025,1.39);
+      for(let i=0;i<panes;i++){
+        const x=left+(i+.5)*width/panes;
+        box(glass,x,side*1.348,1.96,width/panes-.045,.018,1.32);
+        box(black,x,side*1.36,2.39,width/panes-.03,.01,.023);
+      }
+      box(metal,(left+right)/2,side*1.33,.91,width,.016,.018);
+    }
+    windowBay(-end+.19,door-.84);
+    windowBay(door+.84,middle+bodyLength/2-(cab?.42:.19));
+    if(cab){
+      box(0x929598,end-1.95,side*1.326,1.74,.018,.01,2.72);
+      box(black,end-2.12,side*1.344,2.83,.10,.065,.13,.03);
     }
     for(let i=0;i<19;i++){
       box(0x51585e,middle+(i-9)*.13,side*1.31,3.115,.046,.048,.29);
@@ -72,50 +88,70 @@ function section(length:number,cab:boolean,pantograph:boolean){
   if(cab){
     // Loft the wraparound windscreen and the sloping white fairing on a
     // half ellipse. The nose recedes towards the roof in the supplied photo.
+    // Each row describes height, setback, half width and the drop at the
+    // sides of the arched windscreen. The lamps share the shell surface.
     const rings=[
-      [.27,.09,1.19,white],[.42,0,1.31,white],[1.03,.04,1.325,red],
-      [1.066,.045,1.325,metal],[1.41,.10,1.32,glass],[2.17,.29,1.30,glass],
-      [2.74,.61,1.26,glass],[3.02,.89,1.19,white],[3.26,1.15,1.04,white],
-      [3.40,1.59,0,white]
+      [.23,.16,1.18,0],[.28,.07,1.26,0],[.41,.01,1.31,0],
+      [.74,0,1.325,0],[.755,0,1.325,0],[1.04,.028,1.325,0],
+      [1.073,.032,1.325,0],[1.13,.04,1.325,0],[1.18,.05,1.325,0],
+      [1.235,.061,1.325,0],[1.32,.08,1.325,0],[1.35,.087,1.325,0],
+      [1.38,.094,1.325,0],[1.425,.105,1.325,0],[1.46,.114,1.325,0],
+      [2.14,.29,1.324,.045],[2.62,.49,1.32,.12],[2.89,.67,1.31,.19],
+      [3.04,.82,1.29,.25],[3.075,.86,1.285,.25],[3.21,1.01,1.26,.14],
+      [3.32,1.22,1.18,.07],[3.39,1.46,1.03,.02],[3.41,1.75,.96,0]
     ];
     const seam=end-1.75;
-    // Share normals across the bands even though each band has its own
-    // colour. This lets a reflected building slide over the windscreen.
+    const steps=64;
     function cabPoint(row:number,i:number){
-      const [z,recess,width]=rings[row];
-      const a=(i/32-.5)*Math.PI;
-      return new T.Vector3(seam+(1.75-recess)*Math.cos(a),Math.sin(a)*width,z);
+      const [z,recess,width,drop]=rings[row];
+      // Curve the glass border into the roof without stepping the paint.
+      const d=i-steps/2;
+      const inset=row===17?.6:row===18?2.2:row===19?2.7:0;
+      const weight=Math.max(0,1-Math.abs(Math.abs(d)-28)/4);
+      const a=(d-Math.sign(d)*inset*weight)*Math.PI/steps;
+      const c=Math.cos(a),s=Math.sin(a);
+      return new T.Vector3(seam+(1.75-recess)*c*(1+.38*s*s),
+        width*s*(1+.23*c*c),z-drop*s**4);
     }
-    for(let j=0;j<rings.length-1;j++){
-      const vertices:number[]=[],normals:number[]=[];
-      function point(row:number,i:number){
-        const p=cabPoint(row,i);
-        const tangent=cabPoint(row,i+1).sub(cabPoint(row,i-1));
-        const vertical=cabPoint(Math.min(row+1,rings.length-1),i).sub(cabPoint(Math.max(0,row-1),i));
-        const normal=tangent.cross(vertical).normalize();
-        if(row===rings.length-1)normal.set(0,0,1);
-        vertices.push(p.x,p.y,p.z);
-        normals.push(normal.x,normal.y,normal.z);
+    function finish(row:number,d:number){
+      if(d>29)return white;
+      if(row===3)return 0xc3c2bd;
+      if(row===5)return red;
+      if(row>=6 && row<13){
+        if(d>=13 && d<26 && row>=7 && row<12){
+          if(row===10 && d<24)return red;
+          if(row===8 && d>=15 && d<21)return 0xfffadc;
+          return 0x10151b;
+        }
+        return metal;
       }
-      for(let i=0;i<32;i++){
-        point(j,i);point(j,i+1);point(j+1,i+1);
-        point(j,i);point(j+1,i+1);point(j+1,i);
+      if(row>=13 && row<=18){
+        if(d>28)return white;
+        if(row===13 || row===18 || (d>12 && d<13))return 0x11191e;
+        return glass;
       }
-      const strip=new T.BufferGeometry();
-      strip.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-      strip.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
-      strip.setAttribute('uv',new T.BufferAttribute(new Float32Array(vertices.length/3*2),2));
-      paint(strip,rings[j][3]);
+      return white;
     }
-    for(const side of [-1,1]){
-      const angle=side*.82;
-      function lamp(colour:number,x:number,z:number,w:number,h:number){
-        paint(new T.BoxGeometry(.07,w,h).toNonIndexed().rotateZ(angle)
-          .translate(end-x,side*.86,z),colour);
+    const skin=new T.PlaneGeometry(1,1,steps,rings.length-1);
+    const positions=skin.getAttribute('position');
+    // PlaneGeometry runs from top to bottom, preserving outward winding.
+    for(let j=0;j<rings.length;j++)for(let i=0;i<=steps;i++){
+      const v=cabPoint(rings.length-1-j,i);
+      positions.setXYZ(j*(steps+1)+i,v.x,v.y,v.z);
+    }
+    skin.computeVertexNormals();
+    const shell=skin.toNonIndexed();
+    skin.dispose();
+    paint(shell,white);
+    const tint=new T.Color();
+    for(let j=0;j<rings.length-1;j++)for(let i=0;i<steps;i++){
+      const colour=finish(rings.length-2-j,Math.abs(i+.5-steps/2));
+      tint.setHex(colour);
+      for(let k=0;k<6;k++){
+        const index=(j*steps+i)*6+k;
+        shell.getAttribute('color').setXYZ(index,tint.r,tint.g,tint.b);
+        shell.getAttribute('finish').setX(index,surfaceType(colour));
       }
-      lamp(black,.45,1.24,.59,.23);
-      lamp(0xfffadc,.41,1.21,.34,.058);
-      lamp(red,.42,1.33,.49,.028);
     }
   }
   const geometry=mergeGeometries(parts);
@@ -187,7 +223,11 @@ export function tram(state:Atmosphere){
     `);
   };
   const rib=new T.MeshLambertMaterial({color:0x34373c});
-  const bellows=new RoundedBoxGeometry(.47,2.42,2.94,1,.11);
+  const bellows=new RoundedBoxGeometry(.47,2.52,3.02,1,.11);
+  const folds=[bellows];
+  for(let i=-2;i<=2;i++)folds.push(new RoundedBoxGeometry(.033,2.60,3.07,1,.015).translate(i*.059,0,0));
+  const jointShell=mergeGeometries(folds);
+  folds.forEach(f=>f.dispose());
   const bodies=lengths.slice(0,3).map((l,i)=>section(l,i===0,i===2));
   // The city shadow map is cached while moving. A soft contact patch
   // follows each body so the train never leaves a baked shadow behind.
@@ -222,7 +262,7 @@ export function tram(state:Atmosphere){
       const geometry=bodies[Math.min(i,4-i)];
       add(new T.Mesh(geometry,shell),start+length/2,i<2,length);
       start+=length;
-      if(i<4)add(new T.Mesh(bellows,rib),start+joint/2,false,1);
+      if(i<4)add(new T.Mesh(jointShell,rib),start+joint/2,false,1);
       start+=joint;
     }
   }

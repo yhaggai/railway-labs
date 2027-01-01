@@ -18,7 +18,7 @@ const angleDelta=(x:number)=>Math.atan2(Math.sin(x),Math.cos(x));
 
 // Adapted from TLV3D interactive-city-lab's Z-up perspective camera and lighting.
 // MIT © Dmytro Krasun, see public/ride/TLV3D-LICENSE.txt.
-export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()=>RideTarget,onLocation:(name:string)=>void,onCityError:()=>void,onReady:()=>void){
+export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()=>RideTarget,onLocation:(name:string)=>void,onCityError:()=>void,onReady:()=>void,onBearing:(north:number)=>void){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   const annotate=labels(overlay,onLocation),drawRoute=routeOverlay(overlay);
   renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -228,6 +228,8 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     lens.position.set(Math.cos(heading)*Math.cos(pitch),Math.sin(heading)*Math.cos(pitch),
       Math.sin(pitch)).multiplyScalar(radius).add(focus);
     lens.lookAt(focus);
+    // Local +Y is north. The horizontal vector points from focus to lens.
+    onBearing(Math.atan2(offset.x,-offset.y));
     lens.updateMatrixWorld();
     overlay.classList.toggle('surface-ride',surface);
     overlay.classList.toggle('close-ride',close);
@@ -236,7 +238,19 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     renderer.render(scene,lens);
     if(data&&!ready){ready=true;onReady();}
   });
-  return {preset,dispose(){
+  function north(){
+    beginManual();
+    // Clear residual orbit momentum before setting the new azimuth.
+    controls.enableDamping=false;
+    controls.update();
+    controls.enableDamping=true;
+    const offset=lens.position.clone().sub(controls.target);
+    offset.set(0,-Math.hypot(offset.x,offset.y),offset.z);
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+    dirty=true;
+  }
+  return {preset,north,dispose(){
     overlay.replaceChildren();abort.abort();renderer.setAnimationLoop(null);controls.dispose();observer.disconnect();
     rain.geometry.dispose();rain.material.dispose();
     dome.geometry.dispose();dome.material.dispose();

@@ -18,6 +18,8 @@ type Props={
 };
 
 function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:RideTarget;preset:{id:Preset}}){
+  const bearing=useRef(0);
+  const dial=useRef<SVGSVGElement>(null);
   const overlay=useRef<HTMLDivElement>(null);
   const ref=useRef<HTMLCanvasElement>(null);
   const latest=useRef(target);latest.current=target;
@@ -27,14 +29,24 @@ function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:Ride
   useEffect(()=>{
     const canvas=ref.current!;
     try{
-      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('חלק מנתוני העיר לא נטענו'),()=>setLoading(false));
+      controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('חלק מנתוני העיר לא נטענו'),()=>setLoading(false),north=>{
+        bearing.current=north;
+        if(dial.current)dial.current.style.transform='rotate('+north+'rad)';
+      });
     }catch(error){
       console.error(error);setWarning('לא ניתן להפעיל תלת־ממד. יש לפתוח בדפדפן עם תמיכה ב־WebGL 2.');
     }
     return ()=>{controller.current?.dispose();controller.current=null;};
   },[]);
   useEffect(()=>{controller.current?.preset(preset.id);},[preset]);
-  return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/><div className="above-dot" aria-label="מיקום משוער מעל הקרקע"/>{loading&&!warning&&<span className="city-loading" role="status">טוען את העיר…</span>}{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
+  return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/>
+    {!loading&&<button type="button" className="ride-compass" title="יישור המבט לצפון" aria-label="יישור המבט לצפון" onClick={()=>controller.current?.north()}>
+      <svg ref={dial} style={{transform:'rotate('+bearing.current+'rad)'}} viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+        <text x="20" y="10" fill="white" textAnchor="middle" fontSize="10">N</text>
+        <path d="M20 12 14 22 20 20 26 22Z" fill="#ff5266"/>
+        <path d="M20 34 14 22 20 20 26 22Z" fill="#eef5fa"/>
+      </svg>
+    </button>}<div className="above-dot" aria-label="מיקום משוער מעל הקרקע"/>{loading&&!warning&&<span className="city-loading" role="status">טוען את העיר…</span>}{warning&&<p className="ride-warning" role="alert">{warning}</p>}</>;
 }
 
 export default function Ride({routes,current,source,initialDemo,enableLive,close,playing,toggle,index,count,seek}:Props){

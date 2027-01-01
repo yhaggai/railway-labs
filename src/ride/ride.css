@@ -84,7 +84,7 @@
 .ride-scenery div{display:flex;gap:5px}
 .ride-scenery div+strong{margin-top:15px}
 .ride-scenery button{flex:1;flex-direction:column;border-radius:12px;background:#ffffff12;padding:9px 3px;font-size:13px}
-.city-labels.surface-ride + .above-dot,.surface-ride .pointer,.city-labels.close-ride{visibility:hidden}
+.city-labels.surface-ride ~ .above-dot,.surface-ride .pointer,.city-labels.close-ride{visibility:hidden}
 .city-labels.surface-ride svg{stroke-width:2.4px;opacity:.8}
 .city-labels.surface-ride .outline{stroke-width:4px}
 
@@ -133,4 +133,11 @@
   .ride-modes button{padding-inline:6px;font-size:13px}
   .ride-cameras button{min-width:36px}
   .ride-bottom{width:calc(100% - 16px)}
+}
+
+.ride .ride-compass{position:absolute;left:16px;top:calc(var(--ride-top) + 54px);padding:0;background:var(--glass);border:var(--stroke);box-shadow:0 3px 12px #08152244}
+.ride .ride-compass:hover{background:#243f53}
+.ride.immersive .ride-compass{display:none}
+@media(max-width:650px),(max-height:550px) and (max-width:759px){
+  .ride .ride-compass{top:calc(var(--ride-top) + 108px);left:8px}
 }
