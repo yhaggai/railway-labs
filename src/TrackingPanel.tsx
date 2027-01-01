@@ -119,12 +119,13 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h2 style={{margin:0}}>Railway Tracker <small>· Experimental</small></h2><div><button className="outline" aria-pressed={mode==='live'} onClick={()=>{setMode('live');setPlaying(false);}}>Live</button> <button className="outline" aria-pressed={mode==='replay'} onClick={()=>{if(mode==='live'&&(gpsCount||motionCount))exportLog();setMode('replay');setNotice('');}}>Replay</button></div></div>
     <div dir="rtl" style={{textAlign:'center',padding:'24px 8px'}} aria-live="polite">
       <p style={{color:'#64748b'}}>{labels[current.status]}</p>
-      <div style={{fontSize:14}}>התחנה הבאה</div>
-      <h2 style={{fontSize:36,margin:'8px 0 20px'}}>{current.nextStation??'—'}</h2>
-      {current.atStation&&<p>בתחנה · {current.atStation}</p>}
+      <div style={{fontSize:14}}>{current.atStation?'עכשיו בתחנה':'התחנה הבאה'}</div>
+      <h2 style={{fontSize:36,margin:'8px 0 20px'}}>{current.atStation??current.nextStation??'—'}</h2>
+      {current.atStation&&current.nextStation&&<p>אחרי היציאה · {current.nextStation}</p>}
+      {current.progressKind==='estimated'&&<p style={{color:'#92520a'}}>התקדמות משוערת לפי תנועה וזמן נסיעה</p>}
       <p dir="ltr">{current.direction} {current.candidates.length>0&&' · '+[...new Set(current.candidates.map(id=>'R'+routes.find(r=>r.id===id)?.line))].join(' / ')}</p>
-      {percent!==null&&<progress aria-label="התקדמות לתחנה הבאה" max={100} value={percent??0} style={{width:'100%',height:18,accentColor:'#df464d'}}/>}
-      <div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>{current.previousStation??'—'}</span><strong>{percent===null?'—':percent+'%'}</strong><span>{current.nextStation??'—'}</span></div>
+      {percent!==null&&<progress aria-label="התקדמות לתחנה הבאה" max={100} value={percent??0} style={{width:'100%',height:18,accentColor:current.progressKind==='estimated'?'#b45309':'#df464d'}}/>}
+      {!current.atStation&&<div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>{current.previousStation??'—'}</span><strong>{percent===null?'—':(current.progressKind==='estimated'?'כ־':'')+percent+'%'}</strong><span>{current.nextStation??'—'}</span></div>}
       <div style={{display:'flex',justifyContent:'space-around',gap:12,marginTop:24,flexWrap:'wrap'}}>
         <div>מהירות משוערת<br/><strong>{current.speed===null?'—':Math.round(current.speed*3.6)+' קמ״ש'}</strong></div>
         <div>זמן משוער<br/><strong>{current.etaSeconds===null?'—':Math.round(current.etaSeconds)+' שנ׳'}</strong></div>

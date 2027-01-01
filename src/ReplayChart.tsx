@@ -23,7 +23,7 @@ export const ReplayChart=memo(function ReplayChart({frames,events,routes}:{
       const match=routes.find(r=>r.id===state.routeId);
       if(match){
         const y=match===target?state.meters:track.project(match.route.track.at(state.meters).coordinates).meters;
-        estimates.push({x,y,valid:state.progress!==null});last=time;
+        estimates.push({x,y,valid:state.progressKind==='gps'});last=time;
       }
     }
     if(input.type==='motion')motion.push(x.toFixed(1)+','+(301-Math.min(3,input.acceleration)*23).toFixed(1));

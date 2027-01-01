@@ -39,12 +39,13 @@ if(import.meta.main){
 
 // node scripts/benchmark.ts recording.json variantId firstArrivalIndex
 // Labels are supplied only after inference, assuming consecutive manual stops.
-export function evaluate(raw:unknown,id:string,first:number,from=0,replay=runReplay){
+export function evaluate(raw:unknown,id:string,first:number|number[],from=0,replay=runReplay){
   const {frames,events}=replay(raw,routes,from);
   const reference=routes.find(r=>r.id===id)!.route;
   const arrivals=events.filter(e=>e.name==='Arrived at station');
   const predictions=arrivals.map(({time},i)=>{
-    const stop=reference.stops[first+i];
+    const stop=reference.stops[Array.isArray(first)?first[i]:first+i];
+    if(!stop)throw new Error('Supply a valid stop index for each marked arrival');
     const before=frames.findLast(f=>f.time<=time-10)?.state;
     const marked=frames.findLast(f=>f.time<=time)?.state;
     const route=routes.find(r=>r.id===marked?.routeId)?.route;
@@ -61,7 +62,8 @@ export function evaluate(raw:unknown,id:string,first:number,from=0,replay=runRep
 }
 if(import.meta.main&&process.argv[2]){
   const raw=JSON.parse(readFileSync(process.argv[2],'utf8'));
-  const id=process.argv[3],first=Number(process.argv[4]);
+  const id=process.argv[3],indices=process.argv[4].split(',').map(Number);
+  const first=indices.length===1?indices[0]:indices;
   console.log(evaluate(raw,id,first));
   for(const start of [60,150,300,450,520]){
     const {frames}=runReplay(raw,routes,start);

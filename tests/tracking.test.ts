@@ -72,3 +72,39 @@ test('westbound sparse fixes identify the shared segment without a specific serv
   assert.equal(s.nextStation,west.stops[3].station.nameHe);
   assert.ok(s.candidates.length>=2);
 });
+
+test('coarse station evidence cannot localize alone; platform jitter cannot start the next leg',()=>{
+  const engine=new TrackingEngine(routes);
+  const west=routes[5].route;
+  const motion=(time:number,acceleration:number)=>engine.ingest({type:'motion',time,acceleration,rotation:1});
+  const fix=(time:number,index:number,offset:number,accuracy:number,speed:number|null=null)=>{
+    const [longitude,latitude]=west.track.at(west.stops[index].position.meters+offset).coordinates;
+    return engine.ingest({type:'gps',time,longitude,latitude,accuracy,speed});
+  };
+  motion(0,.5);
+  assert.equal(fix(0,1,50,100).meters,null);
+  for(let i=1;i<=75;i++)motion(i,.5);
+  const approach=fix(75,2,70,24);
+  assert.equal(approach.nextStation,west.stops[2].station.nameHe);
+  assert.equal(approach.progress,null);
+  for(let i=76;i<=85;i++)motion(i,.07);
+  for(let i=0;i<4;i++){
+    const held=fix(86+i*4,2,70+i*8,25,i===3?3.2:null);
+    assert.equal(held.atStation,west.stops[2].station.nameHe);
+    assert.equal(held.progress,null);
+    motion(87+i*4,.07);
+  }
+  for(let i=100;i<=103;i++)assert.equal(motion(i,.7).event?.type,'arrival');
+  for(let i=104;i<=135;i++)motion(i,.6);
+  const moving=engine.state();
+  assert.equal(moving.event?.type,'departure');
+  assert.equal(moving.progressKind,'estimated');
+  assert.ok(moving.progress!>0&&moving.progress!<.9);
+  const projected=fix(136,2,450,8,14);
+  assert.equal(projected.progressKind,'gps');
+  assert.ok(Math.abs(projected.progress!-450/(west.stops[3].position.meters-west.stops[2].position.meters))<.005);
+  for(let i=137;i<=151;i++)motion(i,.5);
+  assert.equal(engine.state().progressKind,'estimated');
+  assert.ok(engine.state().progress!>projected.progress!);
+  assert.equal(engine.ingest({type:'tick',time:162}).progress,null);
+});
