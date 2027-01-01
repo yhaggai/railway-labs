@@ -46,7 +46,7 @@ function App() {
 
 function Workspace({snapshot,osm,comparison}:Data) {
   const variants=snapshot.variants;
-  const trackingRoutes=useMemo(()=>snapshot.variants.map(v=>({id:v.id,route:buildRoute(snapshot,v,comparison[v.id]?.intervals??[])})),[snapshot,comparison]);
+  const trackingRoutes=useMemo(()=>snapshot.variants.map(v=>({id:v.id,line:v.line,route:buildRoute(snapshot,v,comparison[v.id]?.intervals??[])})),[snapshot,comparison]);
   const [liveState,setLiveState]=useState<TrackingState|null>(null);
   const [explorer,setExplorer]=useState(false);
   const [variant,setVariant]=useState(()=>variants.find(v=>v.line==='1' && v.directionId===1)!);

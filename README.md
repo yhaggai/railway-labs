@@ -82,3 +82,15 @@ The validator samples each GTFS shape every 10 m and measures horizontal offsets
 - `src/track.ts` provides WGS84 ellipsoidal segment lengths, geodesic interpolation and headings via GeographicLib. Closest-track selection uses a local tangent approximation for the short segments, then evaluates the selected chainage geodesically. Curvature is signed heading change in radians per meter over a configurable window. Reversal remaps cumulative distances and level intervals.
 - `src/routes.ts` associates projected directional platforms, schedules, and the research range with a track.
 - `src/Map.tsx` and `src/main.tsx` render the map and inspection controls. The geographic engine and model can be imported without a browser or Leaflet. Future recordings can refer to the snapshot, route ID, shape ID and chainage.
+
+### Passenger tracker (experimental)
+
+Use HTTPS in Android Chrome, grant precise location and motion, and keep the screen on. Live starts collecting on page load. **Save recording JSON** downloads a local snapshot containing raw GPS, acceleration, rotation, gravity, manual markers and the exact filter input sequence. Save before closing or refreshing. A short same-tab reload can warm up the engine from up to five minutes of sessionStorage observations, but does not restore unsaved raw samples. No cloud upload is configured in this checkout. Location files are sensitive. Keep them outside Git.
+
+Replay accepts saved snapshots and legacy Sensor Recorder exports. Generic Sensors can have an uptime clock. For clearly incompatible clocks the importer estimates a common offset from the first co-started samples, with DeviceMotion preferred when available. Legacy GPS beyond session end is excluded, not shifted to match annotations. Detection confidence is heuristic. A parallel road can resemble rail travel. Shared track can identify a direction without resolving the service. The displayed variant is a geometry reference until branches separate.
+
+Run Node 24 commands from the project root.
+
+- `npm test` runs unit and controlled tracking regressions.
+- `node scripts/benchmark.ts` runs synthetic journeys on the GTFS shapes.
+- `node scripts/benchmark.ts /path/to/recording.json 1 23` additionally evaluates the Bialik to Kiriyat Arieh journey assuming consecutive arrivals starting at Ben Gurion (zero-based stop 23 in variant 1). Supply the reference variant and first marked stop for other files. Labels never enter the filter. The report compares next-station calls 10 s before taps, arrival delays within ±45 s and along-track distance errors at taps including uncertain estimates. Reset times measure delay to any station prediction, not necessarily a correct one.
