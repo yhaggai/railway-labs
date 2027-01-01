@@ -78,13 +78,15 @@ async function surface(name:string,signal:AbortSignal){
 }
 export async function loadCity(signal:AbortSignal){
   const optional=(name:string)=>database<number[][]>(name,signal).catch(()=>[]);
-  const [osm,heights,crowns,pavement,asphalt,grass]=await Promise.all([
+  const [osm,heights,crowns,pavement,asphalt,grass,source,horizon]=await Promise.all([
     database<number[][]>('corridor',signal),optional('heights'),optional('canopy'),
-    surface('concrete_floor_worn_02',signal),surface('aerial_asphalt_01',signal),surface('aerial_grass_rock',signal)
+    surface('concrete_floor_worn_02',signal),surface('aerial_asphalt_01',signal),surface('aerial_grass_rock',signal),
+    surface('tel-aviv-facades',signal),optional('horizon')
   ]);
   const textures={pavement,asphalt,grass};
-  const facades={map:facadeAtlas(),detailed:{value:true}};
-  return {features:scenery(osm,heights),crowns,textures,facades,
+  const facades={...facadeAtlas(source),detailed:{value:true}};
+  source?.close();
+  return {features:scenery(osm.concat(horizon),heights),crowns,textures,facades,
     dispose(){facades.map.dispose();for(const image of Object.values(textures))image?.close();}};
 }
 export type City=Awaited<ReturnType<typeof loadCity>>;

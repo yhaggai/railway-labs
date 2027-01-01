@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {drawRadius} from './daylight.ts';
 import {kind,type City,type Feature} from './geodata.ts';
 
 // Bake the overhead streetscape once per patch, in world metres. The same
@@ -150,4 +151,41 @@ export function ground(features:Feature[],textures:City['textures'],origin:T.Vec
   mesh.position.set(origin.x,origin.y,0);
   mesh.receiveShadow=true;
   return {mesh,texture,shadow,blocks};
+}
+
+// Keep nearby roads at their full texel density. The distant ground has
+// one small map and no street furniture, lane markings or extra shadow pass.
+export function distantGround(features:Feature[],origin:T.Vector2){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=1024;
+  const ctx=canvas.getContext('2d',{alpha:false})!;
+  const span=2*drawRadius;
+  ctx.scale(canvas.width/span,-canvas.height/span);
+  ctx.translate(drawRadius-origin.x,-drawRadius-origin.y);
+  ctx.fillStyle='#c8bfb4';
+  ctx.fillRect(origin.x-drawRadius,origin.y-drawRadius,span,span);
+  const roads=new Path2D();
+  for(const f of features){
+    const linear=f.kind===kind.street||f.kind===kind.bridge||f.kind===kind.rail;
+    if(linear&&f.size<4)continue;
+    const paint=f.kind===kind.green?'#829660':f.kind===kind.water?'#67a1bc':
+      f.kind===kind.parking?'#a8a29d':f.kind===kind.building?'#aaa6a4':null;
+    if(!linear&&!paint)continue;
+    const path=new Path2D();
+    for(const point of f.points)path.lineTo(point.x,point.y);
+    if(linear){
+      if(f.size<7){roads.addPath(path);continue;}
+      ctx.strokeStyle='#76797d';ctx.lineWidth=f.size;ctx.stroke(path);
+    }else{
+      ctx.fillStyle=paint!;ctx.fill(path);
+      if(f.kind===kind.building){ctx.strokeStyle='#a7a29f';ctx.lineWidth=4;ctx.stroke(path);}
+    }
+  }
+  ctx.strokeStyle='#83868b';ctx.lineWidth=5;ctx.stroke(roads);
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  const mesh=new T.Mesh(new T.PlaneGeometry(span,span),new T.MeshBasicMaterial({map}));
+  mesh.position.set(origin.x,origin.y,-.28);
+  mesh.renderOrder=2;
+  return mesh;
 }

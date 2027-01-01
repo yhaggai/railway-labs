@@ -7,6 +7,7 @@ import {gunzipSync} from 'node:zlib';
 import {routes} from '../scripts/benchmark.ts';
 import {local,railway} from '../src/ride/geometry.ts';
 import {nearby,type Place} from '../src/ride/places.ts';
+import {drawRadius,fadeEnd,patchStep} from '../src/ride/daylight.ts';
 
 test('3D follows measured chainage on every service, including bends and terminals',()=>{
   for(const {route} of routes){
@@ -34,6 +35,24 @@ test('city data is decodable and includes OSM buildings, streets and green areas
   const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/corridor.gz',import.meta.url))).toString());
   for(const kind of [1,2,3,4,5,6,7,8,9,10,11])assert.ok(rows.some(r=>r[0]===kind));
   assert.ok(rows.every(r=>r.length%2===0&&r.length>=([2,5,8,11].includes(r[0])?6:8)&&r.every(Number.isFinite)));
+});
+test('the extended skyline surrounds both branches and fades before a patch boundary',()=>{
+  assert.ok(fadeEnd>510&&fadeEnd+patchStep<=drawRadius);
+  const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/horizon.gz',import.meta.url))).toString());
+  assert.ok(rows.every(row=>row.length>=6&&row.length%2===0&&row.every(Number.isFinite)));
+  assert.ok(rows.some(row=>row[0]===kind.street));
+  const skyline=scenery(rows,[]).filter(f=>f.kind===kind.building);
+  for(const {id,route} of routes){
+    const rail=railway(route.track);
+    for(const fraction of [0,.25,.5,.75,1]){
+      const p=rail.at(fraction*route.track.length);
+      const center=new Vector2(p.x,p.y);
+      assert.ok(skyline.some(f=>{
+        const d=f.center.distanceTo(center);
+        return d>510&&d<fadeEnd;
+      }),'Missing distant buildings along '+id+' at '+fraction);
+    }
+  }
 });
 test('underground fixes locate streets and landmarks on the surface',()=>{
   const data:Place[]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/places.gz',import.meta.url))).toString());

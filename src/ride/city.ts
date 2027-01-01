@@ -3,7 +3,8 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {Batch} from './models.ts';
 import type {Place} from './places.ts';
 import {kind,type City,inside} from './geodata.ts';
-import {ground} from './ground.ts';
+import {ground,distantGround} from './ground.ts';
+import {drawRadius} from './daylight.ts';
 import {buildings} from './architecture.ts';
 
 // Three intersecting leaf clusters, with a dappled canopy visible from above.
@@ -54,11 +55,12 @@ function car(props:Batch,seed:number,x:number,y:number,ang:number){
 
 export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3){
   const origin=new T.Vector2(focus.x,focus.y);
-  const features=city.features.filter(f=>f.center.distanceTo(origin)<455+f.radius);
+  const far=city.features.filter(f=>f.center.distanceTo(origin)<drawRadius+f.radius);
+  const features=far.filter(f=>f.center.distanceTo(origin)<455+f.radius);
   const floor=ground(features,city.textures,origin);
-  group.add(floor.mesh);
+  group.add(floor.mesh,distantGround(far,origin));
   floor.texture.addEventListener('dispose',()=>floor.blocks.dispose());
-  buildings(group,features.filter(f=>f.kind===kind.building),origin,floor.texture,floor.blocks,city.textures.pavement,city.facades);
+  buildings(group,far.filter(f=>f.kind===kind.building),origin,floor.texture,floor.blocks,city.textures.pavement,city.facades);
   const props=new Batch(),trees=new Batch();
   // Deck, parapets and supports for the mapped pedestrian bridges.
   for(const f of features){

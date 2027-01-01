@@ -1,14 +1,14 @@
 import * as T from 'three';
 import {type City,type Feature,inside} from './geodata.ts';
-import {facade,facadeLayout} from './facades.ts';
+import {facade,facadeLayout,panels} from './facades.ts';
 import {Batch} from './models.ts';
 import {extent} from './ground.ts';
 
 function wallMaterial(atlas:City['facades'],streets:T.Texture,blocks:T.Texture,origin:T.Vector2){
   const material=new T.MeshLambertMaterial({vertexColors:true,shadowSide:T.DoubleSide});
-  material.customProgramCacheKey=()=>'ride-facades-v2';
   material.onBeforeCompile=shader=>{
     shader.uniforms.facades={value:atlas.map};
+    shader.uniforms.panes={value:atlas.generated?panels.map(p=>p.count):[16,16,16,16]};
     shader.uniforms.detailed=atlas.detailed;
     shader.uniforms.blocks={value:blocks};
     shader.uniforms.streets={value:streets};
@@ -25,6 +25,7 @@ function wallMaterial(atlas:City['facades'],streets:T.Texture,blocks:T.Texture,o
     shader.fragmentShader=`
       varying vec3 vSite;
       varying vec3 vBay;
+      uniform vec4 panes;
       uniform vec2 patchCenter;
       uniform sampler2D streets;
       uniform sampler2D blocks;
@@ -65,7 +66,7 @@ function wallMaterial(atlas:City['facades'],streets:T.Texture,blocks:T.Texture,o
       `).replace('#include <opaque_fragment>',`
         // Reflectivity lives in the spare alpha channel. A filtered coverage
         // value keeps thin window frames from flickering as the train moves.
-        vec2 cell = vBay.xy*vec2(16.,4.);
+        vec2 cell = vBay.xy*vec2(panes[int(vBay.z+.5)],4.);
         float detail = 1.-smoothstep(.25,1.,length(fwidth(cell)));
         if (bay.a>.025) {
           vec3 N = inverseTransformDirection(normal,viewMatrix);
@@ -80,15 +81,16 @@ function wallMaterial(atlas:City['facades'],streets:T.Texture,blocks:T.Texture,o
           float west = max(0.,dot(normalize(ray.xy),normalize(vec2(-1.,-.55))));
           vec3 sky = mix(vec3(.38,.67,.94),vec3(1.,.69,.38),pow(west,5.));
           float glint = pow(max(dot(ray,normalize(vec3(-1.,-.55,.44))),0.),56.);
-          vec3 reflection = sky;
-          if(vBay.z<1.5){
+          // Recessed residential panes mainly catch the sky. Gradually
+          // soften office reflections at the edge of the height field.
+          vec3 reflection = sky*(.16 + .25*fresnel + .12*altitude);
+          float nearField = 1.-smoothstep(.30*span,.49*span,length(vSite.xy-patchCenter));
+          if(vBay.z<1.5 && nearField>0.){
             float hit = 0.;
             vec3 below = surroundings(ray,d,hit);
             float haze = smoothstep(0.,235.,d)*(1.-.76*hit);
-            reflection = mix(below*vec3(.44,.75,1.),sky,(.085+.65*haze)*(.32+.68*altitude));
-          }else{
-            // Recessed domestic windows mainly catch the sky and balcony edge.
-            reflection *= .16 + .25*fresnel + .12*altitude;
+            vec3 street = mix(below*vec3(.44,.75,1.),sky,(.085+.65*haze)*(.32+.68*altitude));
+            reflection = mix(reflection,street,nearField);
           }
           float strength = (.80+.42*fresnel)*(.66+.34*altitude);
           vec3 litGlass = outgoingLight*(.51+.16*jitter) + reflection*strength
@@ -127,9 +129,9 @@ export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,grou
   const equipment=new Batch();
   for(const f of features){
     const {points,center:p,size:h,seed}=f;
-    const near=p.distanceTo(origin)<245;
+    const distance=p.distanceTo(origin),near=distance<245;
     const tower=h>37;
-    const layout=facadeLayout(f);
+    const layout=facadeLayout(f,atlas.generated);
     const {style,floors}=layout;
     const tone=new T.Color(layout.commercial?[0xacc7e0,0xc0d5e4,0xe3ebf0,0x93c7d0,0xf4ede1][seed%5]:
       [0xfff5ea,0xe9e8df,0xe4cfb7,0xfffcf9,0xe2e9ec,0xd8ccbc][seed%6]);
@@ -140,13 +142,14 @@ export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,grou
     }
     const clockwise=T.ShapeUtils.isClockWise(points);
     const order=clockwise?[0,2,1,2,3,1]:[0,1,2,2,1,3];
+    const shadeHeight=Math.min(10,h*.65);
+    const bands=distance>395?[[0,h,.68]]:[[0,shadeHeight,.43],[shadeHeight,h,.88]];
     let offset=layout.u;
     for(let i=0;i<points.length;i++){
       const a=points[i],b=points[(i+1)%points.length],len=a.distanceTo(b);
       const u=layout.width(len);
       // Occlusion along the lower storeys fades with height.
-      const shadeHeight=Math.min(10,h*.65);
-      for(const [lo,hi,brightness] of [[0,shadeHeight,.43],[shadeHeight,h,.88]]){
+      for(const [lo,hi,brightness] of bands){
         for(const j of order){
           const z=j>1?hi:lo;
           wall.point(j%2?b:a,z,offset+(j%2?u:0),layout.v(z),tone,j>1?(hi===h?1:.88):brightness,style);
@@ -165,7 +168,7 @@ export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,grou
         for(let floor=1;floor<floors;floor++){
           const z=h*floor/floors;
           equipment.add(0xdedcd4,x+.72*dx,y+.72*dy,z,width,1.56,.28,angle);
-          equipment.add(0x768a91,x+1.47*dx,y+1.47*dy,z+.56,width,.09,.9,angle);
+          if(!atlas.generated)equipment.add(0x768a91,x+1.47*dx,y+1.47*dy,z+.56,width,.09,.9,angle);
         }
       }
       if(tower){
