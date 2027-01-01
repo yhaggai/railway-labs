@@ -42,7 +42,7 @@ export class TrackingEngine {
       this.motion+=(evidence-this.motion)*(1-Math.exp(-dt/3));
       this.lastMotion=input.time;
     }
-    if(input.type==='gps'&&[input.latitude,input.longitude,input.accuracy].every(Number.isFinite)&&input.accuracy>0&&input.accuracy<=100&&Math.abs(input.latitude)<=90&&Math.abs(input.longitude)<=180) {
+    if(input.type==='gps'&&[input.latitude,input.longitude,input.accuracy].every(Number.isFinite)&&input.accuracy>0&&input.accuracy<=50&&Math.abs(input.latitude)<=90&&Math.abs(input.longitude)<=180) {
       this.lastGps=input.time;
       const coords=input.latitude+','+input.longitude;
       if(coords!==this.lastCoords) {
@@ -54,19 +54,19 @@ export class TrackingEngine {
           if(projected.offset>tolerance){h.score=Math.max(-12,h.score-2);continue;}
           near=true;
           const elapsed=input.time-h.lastFix;
-          if(!h.initialized||elapsed>120) {
+          if(!h.initialized||elapsed>180||Math.abs(projected.meters-h.lastMeters)>35*elapsed+100) {
             h.initialized=true;h.meters=projected.meters;h.speed=0;h.movement=0;h.score=0;
           } else if(elapsed>0.5) {
             const delta=projected.meters-h.lastMeters;
-            const threshold=Math.max(8,input.accuracy*.65);
-            if(delta>threshold&&delta/elapsed<=35){h.score=Math.min(12,h.score+1.5);h.movement+=delta;}
-            else if(delta< -threshold){h.score=Math.max(-12,h.score-2);h.movement=Math.max(0,h.movement+delta);}
+            const threshold=Math.max(5,input.accuracy*.45);
+            if(delta>threshold&&delta/elapsed<=35){h.score=Math.min(8,h.score+(delta>150?4:1.5));h.movement+=delta;}
+            else if(delta< -threshold){h.score=Math.max(-12,Math.min(0,h.score)-3);h.movement=Math.max(0,h.movement+delta);}
             const observed=input.speed!=null&&Number.isFinite(input.speed)?input.speed:delta/elapsed;
             if(observed>=0&&observed<=35) h.speed=.45*h.speed+.55*observed;
             const gain=clamp(35/input.accuracy,.2,.9);
             h.meters=clamp(h.meters+gain*(projected.meters-h.meters),0,h.source.route.track.length);
           }
-          h.lastFix=input.time;h.lastMeters=projected.meters;
+          if(!Number.isFinite(h.lastFix)||Math.abs(projected.meters-h.lastMeters)>Math.max(5,input.accuracy*.45)||elapsed>30){h.lastFix=input.time;h.lastMeters=projected.meters;}
         }
         if(near){this.lastGoodFix=input.time;this.rejected=0;}else this.rejected++;
       }
@@ -88,13 +88,13 @@ export class TrackingEngine {
     const margin=best.score-(rival?.score??0);
     const age=now-this.lastGoodFix;
     const motionFresh=now-this.lastMotion<5;
-    const confirmed=best.movement>80&&best.score>=3&&margin>=2&&motionFresh&&this.motion>.15;
+    const confirmed=best.movement>80&&best.score>=1.5&&margin>=1.5&&(best.movement>150||(motionFresh&&this.motion>.15));
     if(!confirmed)return empty(best.movement>20?'possible':'searching');
-    if(age>45||!currentNext||next<1)return empty('uncertain');
+    if(age>120||!currentNext||next<1)return empty('uncertain');
     const previous=stops[next-1];
     const length=currentNext.position.meters-previous.position.meters;
     const progress=clamp((best.meters-previous.position.meters)/Math.max(1,length),0,1);
-    const confidence=clamp((best.score/12)*.6+.4*(1-age/45),0,1);
-    return {status:'tracking',routeId:best.source.id,nextStation:currentNext.station.nameHe,previousStation:previous.station.nameHe,progress,meters:best.meters,speed:best.speed,confidence,level:best.source.route.track.levelAt(best.meters),etaSeconds:best.speed>2?(currentNext.position.meters-best.meters)/best.speed:null};
+    const confidence=clamp((best.score/12)*.6+.4*(1-age/120),0,1);
+    return {status:age>12?'uncertain':'tracking',routeId:best.source.id,nextStation:currentNext.station.nameHe,previousStation:previous.station.nameHe,progress:age>12?null:progress,meters:best.meters,speed:best.speed,confidence,level:best.source.route.track.levelAt(best.meters),etaSeconds:best.speed>2?(currentNext.position.meters-best.meters)/best.speed:null};
   }
 }

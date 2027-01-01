@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useState,useRef} from 'react';
 import {TrackingEngine} from './tracking.ts';
 import type {CandidateRoute,TrackingState,TrackingInput} from './tracking.ts';
 import {runReplay} from './trackingReplay.ts';
@@ -19,20 +19,26 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
   const [accuracy,setAccuracy]=useState<number|null>(null);
   const [permission,setPermission]=useState(0);
   const [marks,setMarks]=useState<{time:number;name:string}[]>([]);
-  const [liveLog,setLiveLog]=useState<TrackingInput[]>([]);
+  const raw=useRef({start:0,gps:[] as object[],acceleration:[] as object[],rotation:[] as object[],gravity:[] as object[],inputs:[] as TrackingInput[]});
+  const stamp=()=>({mono:performance.now(),epoch:Date.now()});
   const engine=useMemo(()=>new TrackingEngine(routes),[routes,mode,permission]);
   useEffect(()=>{
     if(mode!=='live')return;
     let active=true;
     const start=performance.now();
     let motion=0,gps=0;
-    const log:TrackingInput[]=[];
+    const data=raw.current={start,gps:[],acceleration:[],rotation:[],gravity:[],inputs:[]} as typeof raw.current;
+    const log=data.inputs;
     let sumA=0,sumR=0,n=0;
-    setState(engine.state());setNotice('');setMarks([]);setLiveLog([]);setAccuracy(null);setMotionCount(0);setGpsCount(0);
+    setState(engine.state());setNotice('');setMarks([]);setAccuracy(null);setMotionCount(0);setGpsCount(0);
     const time=()=> (performance.now()-start)/1000;
     const feed=(input:TrackingInput)=>{log.push(input);setState(engine.ingest(input));};
     const onMotion=(e:DeviceMotionEvent)=>{
       const a=e.acceleration,r=e.rotationRate;
+      const ts=stamp(),g=e.accelerationIncludingGravity;
+      if(g)data.gravity.push({...ts,x:g.x,y:g.y,z:g.z});
+      if(a)data.acceleration.push({...ts,x:a.x,y:a.y,z:a.z});
+      if(r)data.rotation.push({...ts,alpha:r.alpha,beta:r.beta,gamma:r.gamma});
       if(!a||!r||[a.x,a.y,a.z,r.alpha,r.beta,r.gamma].some(v=>v==null||!Number.isFinite(v)))return;
       sumA+=Math.hypot(a.x!,a.y!,a.z!);sumR+=Math.hypot(r.alpha!,r.beta!,r.gamma!);n++;motion++;
     };
@@ -40,15 +46,17 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
     const watch=navigator.geolocation?.watchPosition(p=>{
       if(!active)return;
       gps++;setGpsCount(gps);setAccuracy(p.coords.accuracy);
-      feed({type:'gps',time:time(),latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed});
+      const ts=stamp();
+      data.gps.push({...ts,timestamp:p.timestamp,latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,heading:p.coords.heading,altitude:p.coords.altitude});
+      if(Math.abs(ts.epoch-p.timestamp)>15000)return;
+      feed({type:'gps',time:(ts.mono-start)/1000,latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed});
     },e=>{if(active)setNotice(e.message);},{enableHighAccuracy:true,maximumAge:0,timeout:15000});
     if(!navigator.geolocation)setNotice('Location API unavailable');
     const timer=window.setInterval(()=>{
       if(n){feed({type:'motion',time:time(),acceleration:sumA/n,rotation:sumR/n});sumA=sumR=n=0;}
       else feed({type:'tick',time:time()});
       setMotionCount(motion);
-      // Keep the diagnostic export current without copying the log on every raw sample.
-      setLiveLog(log.slice());
+
     },200);
     return ()=>{active=false;window.removeEventListener('devicemotion',onMotion);clearInterval(timer);if(watch!==undefined)navigator.geolocation.clearWatch(watch);};
   },[engine,mode]);
@@ -73,11 +81,15 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
     catch(e){setNotice(String(e));}
   }
   function exportLog(){
-    const blob=new Blob([JSON.stringify({inputs:liveLog,events:marks})],{type:'application/json'});
+    const {start,inputs,...streams}=raw.current;
+    const timeOrigin=performance.timeOrigin;
+    const events=marks.map(({time,name})=>({name,mono:start+time*1000,epoch:timeOrigin+start+time*1000}));
+    const session={name:'Journey '+new Date().toISOString(),timeOrigin,start:{mono:start,epoch:start+timeOrigin},end:stamp()};
+    const blob=new Blob([JSON.stringify({session,streams:{...streams,events},inputs})],{type:'application/json'});
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='railway-tracking-diagnostics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   return <section className="position-card" aria-label="Automatic railway tracking" style={{marginBottom:20,padding:20}}>
-    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h2 style={{margin:0}}>Railway Tracker <small>· Experimental</small></h2><div><button className="outline" aria-pressed={mode==='live'} onClick={()=>{setMode('live');setPlaying(false);}}>Live</button> <button className="outline" aria-pressed={mode==='replay'} onClick={()=>{setMode('replay');setNotice('');}}>Replay</button></div></div>
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h2 style={{margin:0}}>Railway Tracker <small>· Experimental</small></h2><div><button className="outline" aria-pressed={mode==='live'} onClick={()=>{setMode('live');setPlaying(false);}}>Live</button> <button className="outline" aria-pressed={mode==='replay'} onClick={()=>{if(mode==='live'&&(gpsCount||motionCount))exportLog();setMode('replay');setNotice('');}}>Replay</button></div></div>
     <div dir="rtl" style={{textAlign:'center',padding:'24px 8px'}} aria-live="polite">
       <p style={{color:'#64748b'}}>{labels[current.status]}</p>
       <div style={{fontSize:14}}>התחנה הבאה</div>
@@ -91,9 +103,9 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
       </div>
     </div>
     {notice&&<p role="alert">{notice}</p>}
-    {mode==='live'&&<><p>Tracking starts automatically when the browser allows location and motion access. Keep this page open.</p>
+    {mode==='live'&&<><p>Sensor Recorder · {motionCount} motion samples · {gpsCount} GPS. Keep screen on. Save before refresh or replay.</p>
       {motionCount===0&&<button className="outline" onClick={()=>void enable()}>Enable motion permissions</button>}
-      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{['Arrived at station','Entered tunnel','Exited tunnel'].map(name=><button key={name} className="outline" onClick={()=>setMarks(m=>[...m,{name,time:liveLog.at(-1)?.time??0}])}>{name}</button>)}<button className="outline" onClick={exportLog}>Export diagnostics</button></div><p>{marks.length} manual markers (evaluation only)</p></>}
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{['Arrived at station','Departed station','Entered tunnel','Exited tunnel'].map(name=><button key={name} className="outline" onClick={()=>setMarks(m=>[...m,{name,time:(performance.now()-raw.current.start)/1000}])}>{name}</button>)}<button className="outline" onClick={exportLog}>Save recording JSON</button></div><p>{marks.length} manual markers (evaluation only)</p></>}
     {mode==='replay'&&<><input type="file" accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);}}/>
       {frames.length>0&&<><button className="outline" onClick={()=>{if(index===frames.length-1)setIndex(0);setPlaying(p=>!p);}}>{playing?'Pause':'Play'}</button> <select aria-label="Playback rate" value={rate} onChange={e=>setRate(Number(e.target.value))}>{[1,5,10,30].map(v=><option key={v} value={v}>{v}×</option>)}</select><input type="range" aria-label="Replay timeline" min={0} max={frames.length-1} value={index} onChange={e=>{setPlaying(false);setIndex(Number(e.target.value));}}/><p>{frames[index].time.toFixed(1)} seconds</p></>}</>}
     <button className="outline" onClick={()=>setDebug(d=>!d)} aria-expanded={debug}>Debug</button>
