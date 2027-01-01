@@ -77,16 +77,17 @@ async function surface(name:string,signal:AbortSignal){
   }catch{return null;}
 }
 export async function loadCity(signal:AbortSignal){
-  const optional=(name:string)=>database<number[][]>(name,signal).catch(()=>[]);
-  const [osm,heights,crowns,pavement,asphalt,grass,source,horizon]=await Promise.all([
+  const optional=(name:string):Promise<number[][]>=>database<number[][]>(name,signal).catch(()=>[]);
+  const [osm,heights,crowns,pavement,asphalt,grass,source,horizon,regional,details]=await Promise.all([
     database<number[][]>('corridor',signal),optional('heights'),optional('canopy'),
     surface('concrete_floor_worn_02',signal),surface('aerial_asphalt_01',signal),surface('aerial_grass_rock',signal),
-    surface('tel-aviv-facades',signal),optional('horizon')
+    surface('tel-aviv-facades',signal),optional('horizon'),
+    optional('regional-canopy'),optional('street-details')
   ]);
   const textures={pavement,asphalt,grass};
   const facades={...facadeAtlas(source),detailed:{value:true}};
   source?.close();
-  return {features:scenery(osm.concat(horizon),heights),crowns,textures,facades,
+  return {features:scenery(osm.concat(horizon),heights),crowns:crowns.concat(regional),details,textures,facades,
     dispose(){facades.map.dispose();for(const image of Object.values(textures))image?.close();}};
 }
 export type City=Awaited<ReturnType<typeof loadCity>>;

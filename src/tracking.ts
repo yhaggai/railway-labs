@@ -5,7 +5,7 @@ export type TrackingInput =
   | { type:'gps'; time:number; latitude:number; longitude:number; accuracy:number; speed?:number|null }
   | { type:'motion'; time:number; acceleration:number; rotation:number }
   | { type:'tick'; time:number };
-export type CandidateRoute = { id:string; line?:string; route:Route };
+export type CandidateRoute = { id:string; line?:string; directionId?:number; route:Route };
 export type TrackingState = {
   status:'searching'|'possible'|'tracking'|'uncertain'|'not-detected';
   routeId:string|null; nextStation:string|null; previousStation:string|null;

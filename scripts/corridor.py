@@ -6,7 +6,7 @@ Local east/north metres, origin 34.8 E 32 N. Output decimetres.
 import sys, json, gzip
 import osmium
 from shapely import LineString, Polygon, prepare, intersects_xy
-from shapely.ops import unary_union
+from shapely.ops import unary_union, linemerge
 
 def xy(lon,lat):
     return ((lon-34.8)*94450,(lat-32)*110890)
@@ -16,13 +16,14 @@ lines=[LineString([xy(*p) for p in v['geometry']['coordinates']]) for v in route
 area=unary_union([line.buffer(510) for line in lines])
 # Keep the full-detail inner extract stable. An independent outer band
 # extends the skyline without duplicating buildings or crossing roads.
-horizon=unary_union([line.buffer(830) for line in lines])
+horizon=unary_union([line.buffer(2200) for line in lines])
 prepare(area)
 prepare(horizon)
 bounds=horizon.bounds
 width={'motorway':11,'trunk':10,'primary':9,'secondary':8,'tertiary':7,'residential':6,'unclassified':5,'living_street':4,'service':3.5,'cycleway':2,'footway':1.8,'path':1.4,'pedestrian':4.5,'track':2.2}
 features=[]
 distant=[]
+coast=[]
 def number(tag):
     try: return float(tag.strip(' m'))
     except (TypeError,ValueError,AttributeError): return 0
@@ -30,6 +31,11 @@ def number(tag):
 class Extract(osmium.SimpleHandler):
     def way(self,w):
         tags=w.tags
+        if tags.get('natural')=='coastline':
+            points=[xy(p.lon,p.lat) for p in w.nodes if p.location.valid()]
+            if len(points)>1:
+                coast.append(LineString(points))
+            return
         street=tags.get('highway','').removesuffix('_link')
         if tags.get('tunnel')=='yes' or tags.get('location')=='underground' or number(tags.get('layer'))<0:
             return
@@ -94,6 +100,18 @@ class Extract(osmium.SimpleHandler):
                 if len(pts)<3:return
         (features if close else distant).append([kind,round(size*10),*[round(v*10) for p in pts for v in p]])
 Extract().apply_file(sys.argv[1],locations=True,idx='sparse_mem_array')
+# The Mediterranean lies west of the mainland coastline. Close the local
+# section offshore so water reaches the edge of every coastal view.
+from shapely import box
+west,south,east,north=bounds
+clip=box(west-5000,south-500,east,north+500)
+for shore in linemerge(coast).geoms:
+    if shore.bounds[1]>south or shore.bounds[3]<north:continue
+    section=shore.intersection(clip).simplify(2)
+    if section.geom_type!='LineString':continue
+    points=list(section.coords)
+    points.extend([(west-5000,points[-1][1]),(west-5000,points[0][1])])
+    distant.append([4,0,*[round(v*10) for p in points for v in p]])
 from collections import Counter
 for name,rows in [('corridor',features),('horizon',distant)]:
     print(name,Counter(row[0] for row in rows))

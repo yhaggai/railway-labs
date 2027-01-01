@@ -45,8 +45,8 @@ function App() {
 }
 
 function Workspace({snapshot,osm,comparison}:Data) {
-  const variants=snapshot.variants;
-  const trackingRoutes=useMemo(()=>snapshot.variants.map(v=>({id:v.id,line:v.line,route:buildRoute(snapshot,v,comparison[v.id]?.intervals??[])})),[snapshot,comparison]);
+  const variants=useMemo(()=>snapshot.variants.filter(v=>v.line==='1'||v.line==='3'),[snapshot]);
+  const trackingRoutes=useMemo(()=>variants.map(v=>({id:v.id,line:v.line,directionId:v.directionId,route:buildRoute(snapshot,v,comparison[v.id]?.intervals??[])})),[snapshot,comparison,variants]);
   const [liveState,setLiveState]=useState<TrackingState|null>(null);
   const [explorer,setExplorer]=useState(false);
   const [variant,setVariant]=useState(()=>variants.find(v=>v.line==='1' && v.directionId===1)!);
@@ -194,7 +194,6 @@ function Workspace({snapshot,osm,comparison}:Data) {
           <label className="field">Variant
             <select value={variant.line} onChange={e=>chooseVariant(variants.find(v=>v.line===e.target.value && v.directionId===variant.directionId)!,research)}>
               <option value="1">R1 · Petah Tikva ↔ Bat Yam</option>
-              <option value="2">R2 · Kiriyat Arieh ↔ Bat Yam</option>
               <option value="3">R3 · Kiriyat Arieh ↔ Elifelet</option>
             </select>
           </label>

@@ -6,20 +6,22 @@ import {ReplayChart} from './ReplayChart.tsx';
 import type {ReplayFrame,RecordedEvent} from './trackingReplay.ts';
 
 // Older preview links also open the local city without starting sensors.
-const cameraHash=()=>['#ride','#scan'].includes(location.hash)?'demo':location.hash==='#follow'?'follow':null;
+const cameraHash=()=>['','#ride','#scan'].includes(location.hash)||location.hash.startsWith('#ride?')?'demo':location.hash==='#follow'?'follow':null;
 const Ride=lazy(()=>import('./ride/Ride.tsx'));
 const labels:Record<TrackingState['status'],string>={searching:'מחפש נסיעה ברכבת',possible:'נסיעה אפשרית — בודק כיוון',tracking:'נסיעה זוהתה',uncertain:'מיקום לא ודאי', 'not-detected':'לא זוהתה נסיעה ברכבת'};
 export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[];onTrackingChange:(state:TrackingState|null)=>void}){
   const [deferLive,setDeferLive]=useState(()=>cameraHash()==='demo');
   const [camera,setCamera]=useState(cameraHash);
+  const [entryHash,setEntryHash]=useState(location.hash);
   const closeCamera=useCallback(()=>{
-    setCamera(null);setDeferLive(false);
-    if(['#ride','#follow','#scan'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+    location.hash='map';
   },[]);
   useEffect(()=>{
     const change=()=>{
-      if(location.hash==='#follow')setDeferLive(false);
-      setCamera(cameraHash());
+      const next=cameraHash();
+      setDeferLive(next==='demo');
+      setEntryHash(location.hash);
+      setCamera(next);
     };
     window.addEventListener('hashchange',change);
     return ()=>window.removeEventListener('hashchange',change);
@@ -135,11 +137,11 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
   return <section className="position-card" aria-label="Automatic railway tracking" style={{marginBottom:20,padding:20}}>
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h2 style={{margin:0}}>Railway Tracker <small>· Experimental</small></h2><div><button className="outline" aria-pressed={mode==='live'} onClick={()=>{setMode('live');setPlaying(false);}}>Live</button> <button className="outline" aria-pressed={mode==='replay'} onClick={()=>{if(mode==='live'&&(gpsCount||motionCount))exportLog();setMode('replay');setNotice('');}}>Replay</button></div></div>
     <div style={{direction:'rtl',display:'flex',gap:8,marginTop:14,flexWrap:'wrap'}}>
-      <button className="outline" style={{background:'#18334a',color:'white'}} onClick={()=>setCamera('follow')}>העיר שמעליי</button>
-      <button className="outline" onClick={()=>setCamera('demo')}>נסיעת הדגמה</button>
+      <button className="outline" style={{background:'#18334a',color:'white'}} onClick={()=>{location.hash="follow";}}>העיר שמעליי</button>
+      <a className="outline" href="#ride">נסיעת הדגמה · 3D</a>
     </div>
     {camera&&<Suspense fallback={<p>טוען תצוגת תלת־ממד…</p>}>
-      <Ride key={camera} routes={routes} current={current} source={mode} enableLive={()=>setDeferLive(false)} initialDemo={camera==='demo'} close={closeCamera} playing={playing}
+      <Ride key={entryHash} routes={routes} current={current} source={mode} enableLive={()=>setDeferLive(false)} initialDemo={camera==='demo'} close={closeCamera} playing={playing}
         index={index} count={frames.length} seek={i=>{setPlaying(false);setIndex(i);}}
         toggle={()=>{if(index===frames.length-1)setIndex(0);setPlaying(p=>!p);}}/>
     </Suspense>}

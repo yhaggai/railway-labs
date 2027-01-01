@@ -1,9 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeft,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
+import {TrainFront,Sun,Sunrise,Sunset,Moon,Cloud,CloudRain,CloudFog,ArrowLeft,ArrowLeftRight,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
+import {times,conditions,type Time,type Weather} from './atmosphere.ts';
+import {useLocalWeather} from './useLocalWeather.ts';
+import {fadeEnd} from './daylight.ts';
 import {startRide} from './scene.ts';
 import type {RideTarget,View as Preset} from './scene.ts';
 import type {CandidateRoute,TrackingState} from '../tracking.ts';
 import './ride.css';
+
+const timeIcons={sunrise:Sunrise,day:Sun,sunset:Sunset,night:Moon};
+const weatherIcons={clear:Sun,cloudy:Cloud,rain:CloudRain,fog:CloudFog};
 
 type Props={
   routes:CandidateRoute[];current:TrackingState;source:'live'|'replay';
@@ -33,31 +39,79 @@ function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:Ride
 
 export default function Ride({routes,current,source,initialDemo,enableLive,close,playing,toggle,index,count,seek}:Props){
   const [demo,setDemo]=useState(initialDemo);
+  const [range,setRange]=useState(fadeEnd);
   const [hd,setHd]=useState(true);
   const [immersive,setImmersive]=useState(false);
-  const [moving,setMoving]=useState(true);
+
   const [street,setStreet]=useState('');
-  const [meters,setMeters]=useState(11285);
-  const [variant,setVariant]=useState('3');
-  const [preset,setPreset]=useState<{id:Preset}>({id:'chase'});
+
+  const demoRoutes=routes.filter(({line,route})=>
+    (line==='1' && route.stops[0].station.nameHe==='הקוממיות') ||
+    (line==='3' && route.stops[0].station.nameHe==='אליפלט')
+  );
+  const [entry]=useState(()=>{
+    const params=new URLSearchParams(location.hash.slice('#ride?'.length));
+    const selected=routes.find(r=>r.line===params.get('line') && String(r.directionId)===params.get('direction'));
+    const stop=selected?.route.stops.find(s=>String(s.station.id)===params.get('station'));
+    const time=Object.keys(times).find(key=>key===params.get('time')) as Time|undefined;
+    const weather=Object.keys(conditions).find(key=>key===params.get('weather')) as Weather|undefined;
+    return {close:params.get('view')==='train',auto:params.get('auto')==='1',time,weather,id:selected?.id??demoRoutes[0].id, meters:stop?.position.meters, paused:!!stop};
+  });
+  const [auto,setAuto]=useState(entry.auto);
+  const [manual,setManual]=useState({
+    time:entry.time??'day', weather:entry.weather??'clear'
+  });
+  const local=useLocalWeather(auto);
+  const time=auto?local.time:manual.time;
+  const weather=auto && local.weather?local.weather:manual.weather;
+  function selectScene(time:Time,weather:Weather){
+    setManual({time,weather});
+    setAuto(false);
+  }
+  const SceneIcon=weather==='clear'?timeIcons[time]:weatherIcons[weather];
+  const [moving,setMoving]=useState(!entry.paused);
+  const [meters,setMeters]=useState(entry.meters??11285);
+  const [variant,setVariant]=useState(entry.id);
+  const [preset,setPreset]=useState<{id:Preset}>({id:entry.close?'train':'chase'});
   const [hint,setHint]=useState(true);
   const service=routes.find(r=>r.id===(demo?variant:current.routeId));
   const route=service?.route;
   // A platform fix can land ahead of the train. Follow the filter's blended
   // approach until it confirms arrival instead of snapping to that fix.
   const inbound=route?.stops.findIndex(s=>s.station.nameHe===current.nextStation)??-1;
-  const distance=demo?meters:route&&current.progressKind==='estimated'&&current.progress!==null&&inbound>0?
+  // The track can extend beyond the terminal platform.
+  const start=route?.stops[0].position.meters??0;
+  const end=route?.stops.at(-1)?.position.meters??start;
+  const demoMeters=Math.max(start,Math.min(meters,end));
+  const finished=demo&&demoMeters===end;
+  const distance=demo?demoMeters:route&&current.progressKind==='estimated'&&current.progress!==null&&inbound>0?
     route.stops[inbound-1].position.meters*(1-current.progress)+route.stops[inbound].position.meters*current.progress:
     current.meters;
   const ready=route&&distance!==null;
-  const end=route?.track.length??0;
   const previous=route?.stops.findLast(s=>s.position.meters<=(distance??0));
   const next=route?.stops.find(s=>s.position.meters>(distance??0));
-  const arrived=demo?(previous&&Math.abs(meters-previous.position.meters)<.01?previous.station.nameHe:null):current.atStation;
-  const run=demo?moving:source==='live'||playing;
+  const arrived=demo?(previous?.position.meters===demoMeters?previous.station.nameHe:null):current.atStation;
+  const stationId=previous?.station.id??route?.stops[0].station.id;
+  useEffect(()=>{
+    if(!demo || !service?.line || service.directionId==null || stationId==null)return;
+    const params=new URLSearchParams({
+      line:service.line, direction:String(service.directionId), station:String(stationId)
+    });
+    if(preset.id==='train')params.set('view','train');
+    if(auto)params.set('auto','1');
+    else {
+      if(time!=='day')params.set('time',time);
+      if(weather!=='clear')params.set('weather',weather);
+    }
+    const hash='#ride?'+params;
+    if(location.hash!==hash)history.replaceState(history.state,'',hash);
+  },[demo,service,stationId,auto,time,weather,preset.id]);
+  const run=demo?moving&&!finished:source==='live'||playing;
   useEffect(()=>{
     const prev=document.body.style.overflow;document.body.style.overflow='hidden';
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')close();};
+    const escape=(e:KeyboardEvent)=>{
+      if(e.key==='Escape' && !document.querySelector('.ride-scenery:popover-open'))close();
+    };
     window.addEventListener('keydown',escape);
     return ()=>{document.body.style.overflow=prev;window.removeEventListener('keydown',escape);};
   },[close]);
@@ -84,46 +138,142 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const mode=source==='live'?'מעקב חי':'הקלטה';
   const station=arrived??(demo?next?.station.nameHe??'סוף המסלול':current.nextStation??'ממתין לזיהוי');
   const segment=next&&previous&&distance!==null?(distance-previous.position.meters)/(next.position.meters-previous.position.meters):null;
+  const [turn,setTurn]=useState(0);
+  const reverse=service && routes.find(r=>r.line===service.line && r.id!==service.id);
+  function reverseDirection(){
+    if(!reverse || !previous)return;
+    const stops=reverse.route.stops;
+    const start=stops.find(stop=>stop.station.id===previous.station.id);
+    const finish=stops.find(stop=>stop.station.id===next?.station.id);
+    if(!start)return;
+    const from=start.position.meters;
+    setMeters(finish && segment!==null ? from+(finish.position.meters-from)*segment : from);
+    setTurn(value=>value+1);
+    setVariant(reverse.id);
+  }
   const progress=arrived?1:demo?segment:current.progress;
-  const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['side','מהצד',View],['aerial','מבט על',MapIcon]];
+  const origin=demo&&arrived&&previous===route?.stops[0];
+  const percent=origin?'0%':arrived?'100%':progress==null?'—':Math.min(99,Math.max(0,Math.round(progress*100)))+'%';
+  const phase=finished?'תחנה סופית':arrived?'בתחנה':!demo&&!current.nextStation?'':'בדרך אל';
+  const estimated=!demo&&(current.status==='uncertain'||current.progressKind==='estimated');
+  const readout=finished?'סיום':origin?'מוצא':arrived?'הגעה':estimated?'משוער':'במקטע';
+  const playback=finished?'הפעלת ההדגמה מהתחלה':run?'השהיה':'ניגון';
+  function togglePlayback(){
+    if(!demo){toggle();return;}
+    if(finished)setMeters(start);
+    setMoving(!run);
+  }
+  const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['train','מבט מקרוב על הרכבת',TrainFront],['side','מהצד',View],['aerial','מבט על',MapIcon]];
   return <div className={immersive&&ready?"ride immersive":"ride"} dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
-    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,demo,hd}} preset={preset}/>:
+    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,demo,hd,turn,range,time,weather}} preset={preset}/>:
       <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
     {ready&&<button className="ride-expand" onClick={()=>setImmersive(!immersive)}
       aria-label={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'} title={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'}>
       {immersive?<Minimize size={19}/>:<Maximize size={19}/>}
     </button>}
+    {ready&&!immersive&&<>
+      <button className="ride-scenery-toggle" popoverTarget="ride-scenery"
+        aria-label="שעה ומזג אוויר" title={times[time]+' · '+conditions[weather]}>
+        <SceneIcon size={20}/>
+      </button>
+      <div className="ride-scenery" id="ride-scenery" popover="auto">
+        <button className="ride-auto" aria-pressed={auto} onClick={()=>setAuto(!auto)}>
+          סנכרון אוטומטי · תל אביב
+        </button>
+        {auto&&<p role="status">
+          {local.failed
+            ? (local.weather?'העדכון נכשל · מוצג מזג האוויר האחרון':'אין נתוני מזג אוויר · השעה משוערת')
+            : local.weather?times[time]+' · '+conditions[weather]:'מעדכן מזג אוויר…'}
+          {' · '}<a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
+        </p>}
+        <strong>שעה ביום</strong>
+        <div>
+          {(Object.keys(times) as Time[]).map(key=>{
+            const Icon=timeIcons[key];
+            return <button key={key} aria-pressed={time===key} onClick={()=>selectScene(key,weather)}>
+              <Icon size={19}/>{times[key]}
+            </button>;
+          })}
+        </div>
+        <strong>מזג אוויר</strong>
+        <div>
+          {(Object.keys(conditions) as Weather[]).map(key=>{
+            const Icon=weatherIcons[key];
+            return <button key={key} aria-pressed={weather===key} onClick={()=>selectScene(time,key)}>
+              <Icon size={19}/>{conditions[key]}
+            </button>;
+          })}
+        </div>
+      </div>
+    </>}
     <div className="ride-top">
       <div className="ride-modes">
-        <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);}}><i/>{mode}</button>
+        <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);history.replaceState(history.state,'','#follow');}}><i/>{mode}</button>
         <button aria-pressed={demo} onClick={()=>setDemo(true)}>הדגמה</button>
       </div>
       <button className="ride-close" onClick={close} aria-label="חזרה למעקב"><ArrowLeft size={20}/></button>
     </div>
     {ready&&<div className="ride-cameras">
       {presets.map(([id,title,Icon])=><button key={id} title={title} aria-label={title} aria-pressed={preset.id===id} onClick={()=>setPreset({id})}><Icon size={20}/></button>)}
+      <select className="ride-range" dir="ltr" aria-label="מרחק תצוגה" title="מרחק תצוגה"
+        value={range} onChange={e=>setRange(Number(e.target.value))}>
+        <option value={800}>800 m</option>
+        <option value={1200}>1.2 km</option>
+        <option value={fadeEnd}>2 km</option>
+      </select>
       <button className="ride-hd" title={hd?'מעבר למצב חסכוני':'הפעלת איכות גבוהה'} aria-label="איכות גבוהה HD" aria-pressed={hd} onClick={()=>setHd(value=>!value)}>HD</button>
       <button title="איפוס מצלמה" aria-label="איפוס מצלמה" onClick={()=>setPreset({id:'chase'})}><RotateCcw size={18}/></button>
     </div>}
     <div className="ride-bottom">
       {hint&&ready&&<span className="ride-tip"><Orbit size={17}/>מבט מעל הקרקע · גרירה לסיבוב</span>}
-      {demo&&<div className="ride-pick"><ChevronDown size={16}/><select aria-label="מסלול להדגמה" value={variant} onChange={e=>{setVariant(e.target.value);setMeters(55);}}>
-        {routes.map(({route,id,line})=><option key={id} value={id}>R{line} · {route.stops[0].station.nameHe} ← {route.stops.at(-1)!.station.nameHe}</option>)}
-      </select></div>}
+      {demo&&route&&<div className="ride-selectors">
+        <div className="ride-pick">
+          <ChevronDown size={16}/>
+          <select aria-label="מסלול להדגמה" value={service?.line} onChange={e=>{
+            const selected=demoRoutes.find(r=>r.line===e.target.value)!;
+            setVariant(selected.id);
+            setMeters(selected.route.stops[0].position.meters);
+          }}>
+            {demoRoutes.map(({id,line})=><option key={id} value={line}>
+              {line==='1'
+                ? (reverse?.id===id?'R1 · תחנה מרכזית פתח תקווה ← בת ים':'R1 · בת ים ← תחנה מרכזית פתח תקווה')
+                : (reverse?.id===id?'R3 · קריית אריה ← אליפלט':'R3 · אליפלט ← קריית אריה')}
+            </option>)}
+          </select>
+        </div>
+        <button className="ride-reverse" aria-label="הפוך כיוון נסיעה" title="הפוך כיוון נסיעה"
+          disabled={!reverse} onClick={reverseDirection}>
+          <ArrowLeftRight size={18}/>
+        </button>
+        <div className="ride-pick">
+          <ChevronDown size={16}/>
+          <select aria-label="בחירת תחנה" value={stationId}
+            onChange={e=>setMeters(route.stops[e.target.selectedIndex].position.meters)}>
+            {route.stops.map(({station})=><option key={station.id} value={station.id}>{station.nameHe}</option>)}
+          </select>
+        </div>
+      </div>}
       {(ready||(!demo&&source==='replay'&&count>0))&&<div className="ride-panel">
         <div className="ride-info">
           <div className="ride-sign"><MapPin size={22}/></div>
-          <div className="ride-destination"><small>{demo?'הדגמה':mode} · {arrived?'בתחנה':'בדרך אל'} {station}</small><strong>{ready&&street?'ליד '+street:'העיר שמעליי'}</strong></div>
-          <div className="ride-readout"><b dir="ltr">{progress!=null?Math.round(progress*100)+'%':'—'}</b><small>{demo?'לאורך המקטע':(current.status==='uncertain'||current.progressKind==='estimated')&&!current.atStation?'משוער':current.atStation?'הגעה':'במקטע'}</small></div>
-          {(demo||source==='replay')&&<button aria-label={run&&(!demo||meters<end)?'השהיה':'ניגון'} onClick={()=>{
-            if(!demo){toggle();return;}
-            if(meters>=end){setMeters(0);setMoving(true);}else setMoving(!moving);
-          }}>{run&&(!demo||meters<end)?<Pause size={19}/>:<Play size={19}/>}</button>}
+          <div className="ride-destination">
+            <small>{demo?'הדגמה':mode}{ready&&street?' · ליד '+street:''}</small>
+            <strong role="status" aria-atomic="true">{phase} {station}</strong>
+          </div>
+          <div className="ride-readout">
+            <b dir="ltr">{percent}</b><small>{readout}</small>
+          </div>
+          {(demo||source==='replay')&&<button aria-label={playback} title={playback} onClick={togglePlayback}>
+            {run?<Pause size={19}/>:<Play size={19}/>}
+          </button>}
         </div>
-        {demo||source==='replay'?<input type="range" aria-label="מיקום בנסיעה" min={0} max={demo?end:count-1} step={demo?'any':1} value={demo?meters:index}
-          onChange={e=>demo?setMeters(+e.target.value):seek(+e.target.value)}/>:progress!==null&&<progress max="1" value={progress}/>}
+        {demo||source==='replay'?<input type="range" aria-label={demo?'מיקום לאורך המסלול':'מיקום בהקלטה'}
+          aria-valuetext={demo?arrived?phase+' '+station:percent+' במקטע אל '+station:undefined}
+          min={demo?start:0} max={demo?end:count-1} step={demo?'any':1} value={demo?demoMeters:index}
+          onChange={e=>demo?setMeters(+e.target.value):seek(+e.target.value)}/>:
+          progress!==null&&<progress aria-label="התקדמות במקטע" max="1" value={progress}/>}
       </div>}
-      <span className="ride-credit" dir="ltr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · TLV3D · <a href="https://opendatasource.tel-aviv.gov.il/" target="_blank" rel="noreferrer">עיריית תל אביב־יפו</a></span>
+      <span className="ride-credit" dir="ltr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · TLV3D · <a href="https://registry.opendata.aws/dataforgood-fb-forests/">Meta/WRI</a> · <a href="https://opendatasource.tel-aviv.gov.il/" target="_blank" rel="noreferrer">עיריית תל אביב־יפו</a></span>
     </div>
   </div>;
 }

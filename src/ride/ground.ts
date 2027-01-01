@@ -1,12 +1,13 @@
 import * as T from 'three';
-import {drawRadius} from './daylight.ts';
+import {crossingMask} from './railPaint.ts';
+import {courtLines} from './streetDetails.ts';
 import {kind,type City,type Feature} from './geodata.ts';
 
 // Bake the overhead streetscape once per patch, in world metres. The same
 // canvas is sampled by the tower glass. All texture origins are map-aligned.
 export const extent=840;
 type Paint=string|CanvasPattern;
-export function ground(features:Feature[],textures:City['textures'],origin:T.Vector2){
+export function ground(features:Feature[],textures:City['textures'],origin:T.Vector2,details:number[][]){
   const c=document.createElement('canvas');
   c.width=c.height=2048;
   const ctx=c.getContext('2d',{alpha:false})!;
@@ -73,6 +74,7 @@ export function ground(features:Feature[],textures:City['textures'],origin:T.Vec
   for(const f of groups.get(kind.pitch)??[]){
     fill(f,'#537a60');line(f,'#dcdcc1',.32);
   }
+  courtLines(ctx,details,origin);
   for(const f of groups.get(kind.water)??[]){
     line(f,'#565e58',5);fill(f,'#4f777b');
   }
@@ -117,11 +119,26 @@ export function ground(features:Feature[],textures:City['textures'],origin:T.Vec
     }
   }
   roadways(roads.filter(f=>f.size>=3));
-  for(const f of roads)if(f.size===2.5)line(f,'#eeeae0dc',2.7,[.5,.65]);
-  for(const f of groups.get(kind.rail)??[]){
+  const tracks=groups.get(kind.rail)??[];
+  for(const f of tracks){
     line(f,'#786f63',f.size);line(f,'#484340',2.2,[.28,.48]);
     line(f,'#c3b9aa',1.6);line(f,'#5a5047',1.15);
   }
+  if(tracks.length){
+    ctx.save();
+    ctx.clip(crossingMask(origin));
+    for(const f of tracks){
+      line(f,'#c45e50',f.size+.65);
+      line(f,'#655049',1.7);line(f,'#c45e50',1.31);
+    }
+    ctx.restore();
+  }
+  // Round caps would extend each stripe by half the crossing width,
+  // filling the gaps. Keep the stripes visible over the painted pavement.
+  ctx.save();
+  ctx.lineCap='butt';
+  for(const f of roads)if(f.size===2.5)line(f,'#fffdf2df',2.7,[.55,.65]);
+  ctx.restore();
   const bridges=(groups.get(kind.bridge)??[]).filter(f=>f.size>=3);
   for(const f of bridges){
     ctx.save();ctx.translate(3,3);line(f,'#27223364',f.size+3);ctx.restore();
@@ -155,9 +172,9 @@ export function ground(features:Feature[],textures:City['textures'],origin:T.Vec
 
 // Keep nearby roads at their full texel density. The distant ground has
 // one small map and no street furniture, lane markings or extra shadow pass.
-export function distantGround(features:Feature[],origin:T.Vector2){
+export function distantGround(features:Feature[],origin:T.Vector2,drawRadius:number){
   const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=1024;
+  canvas.width=canvas.height=drawRadius>1400?2048:1024;
   const ctx=canvas.getContext('2d',{alpha:false})!;
   const span=2*drawRadius;
   ctx.scale(canvas.width/span,-canvas.height/span);

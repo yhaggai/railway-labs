@@ -93,8 +93,14 @@ function wallMaterial(atlas:City['facades'],streets:T.Texture,blocks:T.Texture,o
             reflection = mix(reflection,street,nearField);
           }
           float strength = (.80+.42*fresnel)*(.66+.34*altitude);
-          vec3 litGlass = outgoingLight*(.51+.16*jitter) + reflection*strength
-            + vec3(1.,.74,.38)*glint;
+          vec3 litGlass = outgoingLight*(.51+.16*jitter) + reflection*strength*reflectionTint
+            + vec3(1.,.74,.38)*glint*reflectionTint;
+          if(windowLight>0.){
+            // Seed by bay and floor so lit rooms stay fixed during camera motion.
+            float room=fract(sin(dot(floor(cell),vec2(23.17,73.63)))*4375.3);
+            float lamps=mix(.09,smoothstep(.68,.72,room),detail);
+            litGlass+=vec3(1.,.59,.24)*lamps*windowLight*(.45+bay.r);
+          }
           outgoingLight = mix(outgoingLight,litGlass,sqrt(bay.a));
         }
         #include <opaque_fragment>`);
@@ -208,4 +214,65 @@ export function buildings(group:T.Group,features:Feature[],origin:T.Vector2,grou
   }
   flat.draw(group,new T.MeshLambertMaterial({map,vertexColors:true,side:T.DoubleSide}));
   equipment.build(group);
+}
+
+// Keep the mapped silhouettes in the distance with one indexed mesh.
+// Each corner needs just two vertices, shared by the walls and roof.
+export function skyline(group:T.Group,features:Feature[]){
+  if(!features.length)return;
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[];
+  const palette=[0xd6cec5,0xe1dad0,0xc2bdb7,0xb8c5cb,0xd0d3d6].map(hex=>new T.Color(hex));
+  for(const {points,size:height,seed} of features){
+    const base=positions.length/3;
+    const tint=palette[seed%palette.length];
+    const clockwise=T.ShapeUtils.isClockWise(points);
+    for(let i=0;i<points.length;i++){
+      const {x,y}=points[i];
+      positions.push(x,y,0,x,y,height);
+      colors.push(tint.r*.48,tint.g*.48,tint.b*.48,tint.r,tint.g,tint.b);
+      const a=base+2*i,b=base+2*((i+1)%points.length);
+      if(clockwise)indices.push(a,a+1,b,b,a+1,b+1);
+      else indices.push(a,b,a+1,b,b+1,a+1);
+    }
+    for(const [i,j,k] of T.ShapeUtils.triangulateShape(points.slice(),[])){
+      indices.push(base+2*i+1,base+2*j+1,base+2*k+1);
+    }
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.setIndex(indices);
+  const material=new T.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 vBlock;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`
+        #include <begin_vertex>
+        vBlock=position;`);
+    shader.fragmentShader='varying vec3 vBlock;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>',`
+        // Project onto the wider horizontal axis without splitting shared corners.
+        vec3 dx=dFdx(vBlock),dy=dFdy(vBlock);
+        vec3 face=abs(cross(dx,dy));
+        if(face.z<max(face.x,face.y)){
+          vec2 axis=face.x>face.y?vec2(0.,1.):vec2(1.,0.);
+          vec2 cell=vec2(dot(vBlock.xy,axis)/3.2,vBlock.z/3.4);
+          vec3 footprint=abs(dx)+abs(dy);
+          vec2 pixel=vec2(dot(footprint.xy,axis)/3.2,footprint.z/3.4);
+          // Average unresolved columns before floors, preserving horizontal bands.
+          vec2 span=vec2(.68,.54);
+          vec2 pane=clamp((span*.5-abs(fract(cell)-.5))/max(pixel,vec2(.001))+.5,0.,1.);
+          vec2 blur=smoothstep(vec2(.24),vec2(.85),pixel);
+          pane=mix(pane,span,blur);
+          vec3 glass=outgoingLight*vec3(.27,.38,.47)+reflectionTint*vec3(.035,.065,.09);
+          if(windowLight>0.){
+            vec3 room=fract(vec3(floor(cell),axis.x)*vec3(.1031,.1030,.0973));
+            room+=dot(room,room.yzx+33.33);
+            float lamp=step(.81,fract((room.x+room.y)*room.z));
+            glass+=vec3(.58,.34,.15)*windowLight*mix(lamp,.19,max(blur.x,blur.y));
+          }
+          outgoingLight=mix(outgoingLight,glass,pane.x*pane.y);
+        }
+        #include <opaque_fragment>`);
+  };
+  group.add(new T.Mesh(geometry,material));
 }

@@ -1,4 +1,5 @@
-import {Vector2} from 'three';
+import {Vector2,Vector3} from 'three';
+import {clearPitch} from '../src/ride/sightline.ts';
 import {kind,scenery} from '../src/ride/geodata.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,13 +32,25 @@ test('3D uses station-specific surface and underground geometry',()=>{
     assert.equal(rail.underground(stop.position.meters),below);
   }
 });
+test('a roof over a tunnel does not lock the camera, but a building in front still lifts it',()=>{
+  const [roof,wall]=scenery([
+    [kind.building,200,-50,-50,50,-50,50,50,-50,50],
+    [kind.building,300,200,-50,300,-50,300,50,200,50]
+  ],[]);
+  const target=new Vector3(0,0,3);
+  const offset=new Vector3(100,0,25);
+  const base=clearPitch([],target,offset);
+  assert.equal(clearPitch([roof],target,offset),base);
+  assert.ok(clearPitch([roof,wall],target,offset)>base);
+  assert.equal(clearPitch([roof,wall],target,offset.set(-100,0,25)),base);
+});
 test('city data is decodable and includes OSM buildings, streets and green areas',()=>{
   const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/corridor.gz',import.meta.url))).toString());
   for(const kind of [1,2,3,4,5,6,7,8,9,10,11])assert.ok(rows.some(r=>r[0]===kind));
   assert.ok(rows.every(r=>r.length%2===0&&r.length>=([2,5,8,11].includes(r[0])?6:8)&&r.every(Number.isFinite)));
 });
 test('the extended skyline surrounds both branches and fades before a patch boundary',()=>{
-  assert.ok(fadeEnd>510&&fadeEnd+patchStep<=drawRadius);
+  assert.ok(fadeEnd>=2000&&fadeEnd+patchStep<=drawRadius);
   const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/horizon.gz',import.meta.url))).toString());
   assert.ok(rows.every(row=>row.length>=6&&row.length%2===0&&row.every(Number.isFinite)));
   assert.ok(rows.some(row=>row[0]===kind.street));
@@ -49,7 +62,7 @@ test('the extended skyline surrounds both branches and fades before a patch boun
       const center=new Vector2(p.x,p.y);
       assert.ok(skyline.some(f=>{
         const d=f.center.distanceTo(center);
-        return d>510&&d<fadeEnd;
+        return d>1500&&d<fadeEnd;
       }),'Missing distant buildings along '+id+' at '+fraction);
     }
   }
