@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {scanLayer,type ScanState} from './scan.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Route } from '../routes.ts';
 import { railway } from './geometry.ts';
@@ -8,16 +9,15 @@ import { streets } from './city.ts';
 import { loadCity,type City } from './geodata.ts';
 
 export type View='chase'|'side'|'aerial';
-export type RideTarget={route:Route;meters:number;playing:boolean;demo:boolean};
+export type RideTarget={route:Route;meters:number;playing:boolean;demo:boolean;scan:boolean;hd:boolean};
 const tau=Math.PI*2;
 const angleDelta=(x:number)=>Math.atan2(Math.sin(x),Math.cos(x));
 
 // Adapted from TLV3D interactive-city-lab's Z-up perspective camera and lighting.
 // MIT © Dmytro Krasun, see public/ride/TLV3D-LICENSE.txt.
-export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()=>RideTarget,onLocation:(name:string)=>void,onCityError:()=>void,onReady:()=>void){
+export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()=>RideTarget,onLocation:(name:string)=>void,onCityError:()=>void,onReady:()=>void,onScan:(status:ScanState)=>void){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   const annotate=labels(overlay,onLocation),drawRoute=routeOverlay(overlay);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
   renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(),city=new T.Group();
   const camera=new T.PerspectiveCamera(49,1,.5,900);
@@ -44,19 +44,25 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     if(abort.signal.aborted){result.dispose();return;}
     data=result;built=Infinity;
   }).catch(()=>{if(!abort.signal.aborted)onCityError();});
-  let dirty=true,ready=false;
+  let dirty=true,ready=false,highResolution=false;
+  const surveyed=new T.Scene();
+  surveyed.fog=fog;
+  const scans=scanLayer(surveyed,status=>{dirty=true;onScan(status);});
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     camera.aspect=w/h;camera.fov=camera.aspect<.75?65:50;camera.updateProjectionMatrix();
+    const limit=highResolution?Math.min(2.5,Math.sqrt(2400000/(w*h))):1.5;
+    renderer.setPixelRatio(Math.min(devicePixelRatio,Math.max(1,limit)));
     renderer.setSize(w,h,false);
   }
   const observer=new ResizeObserver(()=>{resize();dirty=true;});observer.observe(canvas);resize();
   function preset(v:View){
     view=v;
-    const [pitch,az,range]=v==='aerial'?[86,0,284]:v==='side'?[32,83,218]:[43,-33,218];
     const portrait=camera.aspect<.75;
-    const a=pitch*tau/360,b=oldAngle+(portrait&&v==='chase'?-49:az)*tau/360;
+    const [pitch,az,range]=v==='aerial'?[86,0,284]:v==='side'?[32,83,218]:
+      get().scan?[51,portrait?-62:-44,276]:[43,portrait?-49:-33,218];
+    const a=pitch*tau/360,b=oldAngle+az*tau/360;
     const distance=range*(portrait?1.33:1);
     camera.position.copy(controls.target).addScaledVector(new T.Vector3(
       Math.sin(b)*Math.cos(a),-Math.cos(b)*Math.cos(a),Math.sin(a)),distance);
@@ -80,6 +86,10 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     if(!target.playing||first||Math.abs(delta)<.002)meters=target.meters;
     else meters+=delta*(1-Math.exp(-dt*(target.demo?18:4)));
     const {p,angle}=rail.pose(meters,48);
+    const showScan=scans.update(target.scan,p,controls.getDistance(),target.hd);
+    if(highResolution!==(showScan&&target.hd)){
+      highResolution=showScan&&target.hd;resize();dirty=true;
+    }
     if(data&&Math.abs(built-meters)>85){
       built=meters;dirty=true;
       disposeGroup(city);
@@ -102,10 +112,18 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     drawRoute(rail.at,meters,route.track.length,camera,controls.getDistance());
     annotate(places,p,camera);
     renderer.render(scene,camera);
-    if(data&&!ready){ready=true;onReady();}
+    // The municipal surface has gaps even inside its extent. Keep the
+    // local city underneath, without duplicate façades or road z-fighting.
+    if(showScan){
+      renderer.autoClear=false;
+      renderer.clearDepth();
+      renderer.render(surveyed,camera);
+      renderer.autoClear=true;
+    }
+    if((data||showScan)&&!ready){ready=true;onReady();}
   });
   return {preset,dispose(){
     overlay.replaceChildren();abort.abort();renderer.setAnimationLoop(null);controls.dispose();observer.disconnect();
-    disposeGroup(city);data?.dispose();sun.shadow.dispose();renderer.dispose();
+    scans.dispose();disposeGroup(city);data?.dispose();sun.shadow.dispose();renderer.dispose();
   }};
 }

@@ -5,19 +5,20 @@ import {runReplay} from './trackingReplay.ts';
 import {ReplayChart} from './ReplayChart.tsx';
 import type {ReplayFrame,RecordedEvent} from './trackingReplay.ts';
 
+const cameraHash=()=>location.hash==='#scan'?'scan':location.hash==='#ride'?'demo':location.hash==='#follow'?'follow':null;
 const Ride=lazy(()=>import('./ride/Ride.tsx'));
 const labels:Record<TrackingState['status'],string>={searching:'מחפש נסיעה ברכבת',possible:'נסיעה אפשרית — בודק כיוון',tracking:'נסיעה זוהתה',uncertain:'מיקום לא ודאי', 'not-detected':'לא זוהתה נסיעה ברכבת'};
 export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[];onTrackingChange:(state:TrackingState|null)=>void}){
-  const [deferLive,setDeferLive]=useState(()=>location.hash==='#ride');
-  const [camera,setCamera]=useState(()=>location.hash==='#ride'?'demo':location.hash==='#follow'?'follow':null);
+  const [deferLive,setDeferLive]=useState(()=>location.hash==='#ride'||location.hash==='#scan');
+  const [camera,setCamera]=useState(cameraHash);
   const closeCamera=useCallback(()=>{
     setCamera(null);setDeferLive(false);
-    if(['#ride','#follow'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+    if(['#ride','#follow','#scan'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
   },[]);
   useEffect(()=>{
     const change=()=>{
       if(location.hash==='#follow')setDeferLive(false);
-      setCamera(location.hash==='#ride'?'demo':location.hash==='#follow'?'follow':null);
+      setCamera(cameraHash());
     };
     window.addEventListener('hashchange',change);
     return ()=>window.removeEventListener('hashchange',change);
@@ -137,7 +138,7 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
       <button className="outline" onClick={()=>setCamera('demo')}>נסיעת הדגמה</button>
     </div>
     {camera&&<Suspense fallback={<p>טוען תצוגת תלת־ממד…</p>}>
-      <Ride key={camera} routes={routes} current={current} source={mode} enableLive={()=>setDeferLive(false)} initialDemo={camera==='demo'} close={closeCamera} playing={playing}
+      <Ride key={camera} routes={routes} current={current} source={mode} enableLive={()=>setDeferLive(false)} initialDemo={camera!=='follow'} initialScan={camera==='scan'} close={closeCamera} playing={playing}
         index={index} count={frames.length} seek={i=>{setPlaying(false);setIndex(i);}}
         toggle={()=>{if(index===frames.length-1)setIndex(0);setPlaying(p=>!p);}}/>
     </Suspense>}

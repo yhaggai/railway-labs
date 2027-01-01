@@ -105,7 +105,15 @@ The perspective controls and sunlight setup adapt [TLV3D's interactive lab](http
 
 The [corridor](public/ride/corridor.gz) and [places](public/ride/places.gz) datasets are © OpenStreetMap contributors, distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Source is the [Geofabrik Israel and Palestine extract](https://download.geofabrik.de/asia/israel-and-palestine.html), replication timestamp 2026-12-31T21:24:20Z. Rebuild by running [scripts/corridor.py](scripts/corridor.py) and [scripts/places.py](scripts/places.py) from the repository root, each with the same PBF path as its argument.
 
-The 3D corridor follows all six GTFS variants, including Kiryat Aryeh. It extends approximately 510 m to either side of the tracks. The renderer draws a local patch and reuses its shadow map as the camera moves. Roads, pedestrian bridges, paths, parks, parking lots, tracks and waterways use simplified OSM geometry. The camera follows the directional GTFS shapes at ground level. All 3D assets ship with the app and must finish loading before losing connectivity.
+The 3D corridor follows all six GTFS variants, including Kiryat Aryeh. It extends approximately 510 m to either side of the tracks. The renderer draws a local patch and reuses its shadow map as the camera moves. Roads, pedestrian bridges, paths, parks, parking lots, tracks and waterways use simplified OSM geometry. The camera follows the directional GTFS shapes at ground level. All assets for the default local scene ship with the app and must finish loading before losing connectivity.
+
+### Optional municipal 3D scan
+
+Open `/#scan` for a moving demo at Azrieli with the experimental scan enabled. This demo requests tiles for a simulated position without requesting GPS. In `/#ride`, `/#follow` or Replay, select **סריקה עירונית** and then **הפעלת סריקה** to opt in. Switching from the demo to the tracker disables the scan. Tap the same layer button to turn it off. **HD** requests more detailed nearby surfaces and increases rendering resolution on high-density screens. It can use significantly more mobile data and GPU memory.
+
+The [Tel Aviv-Yafo Municipality scene](https://www.arcgis.com/home/item.html?id=802250617f91428790041def04b96183) is a textured 3D mesh created with ContextCapture. Coverage is partial even in central Tel Aviv. Imagery may be older than the map, with visible seams and incomplete façades. Only the camera position follows the journey in real time. The app streams native I3S geometry and JPEG textures directly from ArcGIS. It draws the local scene under gaps and continues locally outside coverage or if loading fails. Requests omit credentials and referrer, but the tile IDs and client IP may reveal the approximate location to the provider.
+
+This is a noncommercial viewing experiment. See [Esri terms](https://www.esri.com/content/dam/esrisites/en-us/media/legal/terms-and-conditions/website-terms.pdf), especially sections 2.2, 2.3 and 2.6. The item has no specific redistribution or commercial license listed. Check with the rights holders before any such use. The repository and build contain no municipal scan tiles. The viewer does not export them or send them to AI services.
 
 ### Local sources and visual accuracy
 
