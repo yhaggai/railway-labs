@@ -1,3 +1,6 @@
+import {networkMap,mapStart,mapFull,maxZoomOut} from './network.ts';
+import type {CandidateRoute} from '../tracking.ts';
+import {stationViews,type StationView} from './railStations.ts';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Route } from '../routes.ts';
@@ -11,15 +14,42 @@ import {tram,lineFurniture} from './tram.ts';
 import {clearPitch} from './sightline.ts';
 import { loadCity,type City,type Feature,kind } from './geodata.ts';
 
-export type View='train'|'chase'|'side'|'aerial';
-export type RideTarget={route:Route;meters:number;playing:boolean;rate:number;demo:boolean;hd:boolean;turn:number;range:number;time:Time;weather:Weather};
+export type View=StationView|'train'|'chase'|'side'|'aerial';
+export type RideTarget={network:CandidateRoute[];route:Route;meters:number;playing:boolean;rate:number;showCars:boolean;demo:boolean;hd:boolean;turn:number;range:number;time:Time;weather:Weather};
 const tau=Math.PI*2;
 const angleDelta=(x:number)=>Math.atan2(Math.sin(x),Math.cos(x));
 
 // Adapted from TLV3D interactive-city-lab's Z-up perspective camera and lighting.
 // MIT © Dmytro Krasun, see public/ride/TLV3D-LICENSE.txt.
-export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()=>RideTarget,onLocation:(name:string)=>void,onCityError:()=>void,onReady:()=>void,onBearing:(north:number)=>void){
+export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()=>RideTarget,onLocation:(name:string)=>void,onCityError:()=>void,onReady:()=>void,onBearing:(north:number)=>void,onOverview:(active:boolean)=>void,onStation:(id:number)=>void){
+  const layer=document.createElement('canvas');
+  layer.className='network-layer';
+  layer.setAttribute('aria-label','מפת הקווים R1 ו־R3 ומיקום הרכבת');
+  canvas.after(layer);
+  const abort=new AbortController();
+  const network=networkMap(layer,get().network,canvas,onStation,abort.signal);
+  let wide=false;
+  let flight:{from:number;to:number;elapsed:number}|undefined;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+  const stationLabels=Object.entries(stationViews).map(([key,site])=>{
+    const tag=overlay.appendChild(document.createElement('div'));
+    tag.className='rail-station-label';
+    tag.hidden=true;
+    const operator=document.createElement('small');
+    const lightRail=key==='arlo'||key.startsWith('exit-');
+    if(!site.venue&&!lightRail)tag.classList.add('israel-railways');
+    operator.textContent=site.venue??(lightRail?'דנקל · הקו האדום':'רכבת ישראל');
+    tag.append(operator,site.title);
+    const point=new T.Vector3().fromArray(site.at);
+    if(key==='savidor')point.set(-258,9276,11);
+    if(key==='shalom')point.set(-646,8146,18);
+    if(key==='arye')point.set(5957,11768,10);
+    if(key==='stadium')point.set(6070,11597,30);
+    if(key==='bloomfield')point.set(-3570,5784,42);
+    if(key==='segula')point.set(9560,12422,10);
+    if(lightRail)point.z=7;
+    return {site,point,tag,lightRail};
+  });
   const annotate=labels(overlay,onLocation),drawRoute=routeOverlay(overlay);
   renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const scene=new T.Scene(),city=new T.Group();
@@ -35,7 +65,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
   let lineOrigin=Infinity;
   const controls=new OrbitControls(camera,canvas);
   controls.enablePan=false;controls.enableDamping=true;controls.dampingFactor=.12;
-  controls.minDistance=55;controls.maxDistance=510;
+  controls.minDistance=55;controls.maxDistance=maxZoomOut;controls.zoomSpeed=2.6;
   controls.minPolarAngle=.03;controls.maxPolarAngle=Math.PI/2-.21;
   const sky=new T.HemisphereLight(0xd0eaff,0xe2d8c7,1.68);
   sky.position.set(0,0,1);
@@ -46,7 +76,6 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
   const dome=rideSky(state),rain=rainfall();
   let time:Time|undefined,weather:Weather|undefined;
   scene.add(city,sky,sun,sun.target,dome,rain);
-  const abort=new AbortController();
   let places:Awaited<ReturnType<typeof loadPlaces>>=[];
   scene.background=state.horizon.value;
   let range=get().range;
@@ -69,34 +98,53 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     renderer.setSize(w,h,false);
   }
   const observer=new ResizeObserver(()=>{resize();dirty=true;});observer.observe(canvas);resize();
+  let visit:typeof stationViews[StationView]|undefined;
   function preset(v:View){
+    const from=controls.getDistance();
+    flight=undefined;
+    const nextVisit=v in stationViews?stationViews[v as StationView]:undefined;
+    if(visit!==nextVisit)built=Infinity;
+    visit=nextVisit;
+    controls.maxDistance=visit?510:maxZoomOut;
+    controls.enableRotate=true;
+    dirty=true;
     view=v;
     manual=false;
     resetPitch=true;
     controls.maxPolarAngle=Math.PI/2-(view==='train'?.055:.21);
     controls.minDistance=view==='train'?8:55;
     const portrait=camera.aspect<.75;
+    if(visit){
+      manual=true;
+      controls.minDistance=6;
+      controls.maxPolarAngle=Math.PI/2-.035;
+      camera.position.copy(controls.target).addScaledVector(new T.Vector3().fromArray(visit.eye),portrait?1.55:1);
+      controls.update();
+      return;
+    }
     const [pitch,az,distance]=v==='train'?[5,151,portrait?14:11.5]:v==='aerial'?[86,0,portrait?378:284]:
       v==='side'?[21,83,portrait?165:127]:[29,portrait?-46:-37,portrait?209:182];
     const a=pitch*tau/360,b=oldAngle+az*tau/360;
     camera.position.copy(controls.target).addScaledVector(new T.Vector3(
       Math.sin(b)*Math.cos(a),-Math.cos(b)*Math.cos(a),Math.sin(a)),distance);
     controls.update();
+    if(from>mapStart && v==='train')flight={from,to:distance,elapsed:0};
   }
   preset(view);
-  let trafficTime=0;
+  let trafficTime=0,showCars=get().showCars;
   let patch:ReturnType<typeof streets>|undefined;
   let last=performance.now(),first=true;
   let turn=get().turn;
   let rotation:{start:number;arc:number;elapsed:number}|undefined;
   function beginManual(){
+    flight=undefined;
     if(manual)return;
     // Start the gesture from the rendered view, including any roof lift.
     manual=true;
     rotation=undefined;
     controls.minDistance=8;
     controls.maxPolarAngle=Math.PI/2-.055;
-    if(ready)camera.position.copy(lens.position);
+    if(ready&&!wide)camera.position.copy(lens.position);
     dirty=true;
   }
   // Begin before OrbitControls applies the first delta. A simple click
@@ -124,6 +172,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
       rain.material.uniforms.elapsed.value+=dt;
       dirty=true;
     }
+    if(showCars!==target.showCars){showCars=target.showCars;dirty=true;}
     if(hd!==target.hd){hd=target.hd;resize();dirty=true;}
     if(data)data.facades.detailed.value=hd;
     if(target.turn!==turn){
@@ -138,6 +187,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
       route=target.route;rail=railway(route.track);
       // The new direction may put the platform on the opposite side.
       built=Infinity;
+      dirty=true;
       meters=target.meters;
     }
     const delta=target.meters-meters;
@@ -146,7 +196,8 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     if(!target.playing||first||Math.abs(delta)<.002)meters=target.meters;
     else meters+=delta*(1-Math.exp(-dt*(target.demo?18:4)));
     const {p,angle:routeAngle}=rail.pose(meters,48);
-    const surface=!rail.underground(meters);
+    if(visit)p.fromArray(visit.at);
+    const surface=!!visit||!rail.underground(meters);
     const close=view==='train' && surface && !rail.underground(meters+31);
     const angle=close?rail.pose(meters+31,12).angle:routeAngle;
     if(range!==target.range || Math.abs(lineOrigin-meters)>patchStep){
@@ -189,10 +240,17 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
       if(progress===1)rotation=undefined;
     }
     const focus=close?rail.at(meters+cabOffset):p.clone();
-    focus.z=close?1.97:3;
+    if(!visit)focus.z=close?1.97:3;
     resetPitch ||= first;
     first=false;oldAngle+=diff;
     const offset=camera.position.clone().sub(controls.target).applyAxisAngle(camera.up,manual?0:diff);
+    if(flight){
+      flight.elapsed+=dt;
+      const t=T.MathUtils.smoothstep(flight.elapsed,0,1.35);
+      offset.setLength(flight.from*Math.pow(flight.to/flight.from,t));
+      dirty=true;
+      if(t===1)flight=undefined;
+    }
     controls.target.copy(focus);
     camera.position.copy(focus).add(offset);
     controls.update();
@@ -213,32 +271,65 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
       dirty=true;
     }
     resetPitch=false;
+    const radius=offset.length();
+    const opacity=data?T.MathUtils.smoothstep(radius,mapStart,mapFull):0;
+    if(wide!==(opacity>0)){
+      wide=!wide;
+      if(!wide)network.hide();
+      onOverview(wide);
+      overlay.classList.toggle('network-active',wide);
+    }
+    controls.enableRotate=opacity<1;
+    layer.style.opacity=String(opacity);
+    if(wide&&data&&(dirty||delta!==0))network.draw(data,Math.min(radius,maxZoomOut),focus,p,routeAngle,time==='night');
+    if(opacity===1){
+      onBearing(0);
+      dirty=false;
+      if(!ready){ready=true;onReady();}
+      return;
+    }
     if(patch&&(target.playing||dirty)){
       if(target.playing)trafficTime+=dt*target.rate;
-      patch.animate(trafficTime);
+      patch.animate(trafficTime,showCars);
       dirty=true;
     }
     if(!dirty&&delta===0&&Math.abs(diff)<.0001)return;
     dirty=false;
-    train.group.visible=!!patch;
+    train.group.visible=!!patch&&!visit;
+    infrastructure.visible=!visit;
     if(patch)train.update(rail,meters,state.windowLight.value);
     lens.copy(camera);
-    const radius=offset.length();
-    const heading=Math.atan2(offset.y,offset.x);
-    lens.position.set(Math.cos(heading)*Math.cos(pitch),Math.sin(heading)*Math.cos(pitch),
-      Math.sin(pitch)).multiplyScalar(radius).add(focus);
+    const lift=T.MathUtils.smoothstep(radius,390,mapStart);
+    const bearing=Math.atan2(offset.x,-offset.y)*(1-lift);
+    const heading=bearing-Math.PI/2;
+    const elevation=T.MathUtils.lerp(pitch,Math.PI/2-.001,lift);
+    lens.position.set(Math.cos(heading)*Math.cos(elevation),Math.sin(heading)*Math.cos(elevation),
+      Math.sin(elevation)).multiplyScalar(radius).add(focus);
     lens.lookAt(focus);
     // Local +Y is north. The horizontal vector points from focus to lens.
-    onBearing(Math.atan2(offset.x,-offset.y));
+    onBearing(bearing);
     lens.updateMatrixWorld();
     overlay.classList.toggle('surface-ride',surface);
     overlay.classList.toggle('close-ride',close);
-    if(!close)drawRoute(rail.at,meters,route.track.length,lens,radius,surface);
-    annotate(places,p,lens);
+    overlay.classList.toggle('rail-tour',!!visit);
+    for(const {point,tag,site,lightRail} of stationLabels){
+      if((visit&&visit!==site)||(!visit&&lightRail)){tag.hidden=true;continue;}
+      const v=point.clone().project(lens);
+      const x=(v.x+1)*canvas.clientWidth/2,y=(1-v.y)*canvas.clientHeight/2;
+      tag.hidden=(visit?visit!==site:point.distanceTo(p)>680)||Math.abs(v.z)>1||
+        x<4||x>canvas.clientWidth-4||y<0||y>canvas.clientHeight;
+      if(!tag.hidden){
+        const left=T.MathUtils.clamp(x,96,canvas.clientWidth-96);
+        tag.style.transform='translate('+left+'px,'+Math.max(134,y-15)+'px) translate(-50%,-100%)';
+      }
+    }
+    if(!visit&&!close)drawRoute(rail.at,meters,route.track.length,lens,radius,surface);
+    if(!visit)annotate(places,p,lens);
     renderer.render(scene,lens);
     if(data&&!ready){ready=true;onReady();}
   });
   function north(){
+    if(wide)return;
     beginManual();
     // Clear residual orbit momentum before setting the new azimuth.
     controls.enableDamping=false;
@@ -250,7 +341,13 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     controls.update();
     dirty=true;
   }
-  return {preset,north,dispose(){
+  function overview(){
+    beginManual();
+    flight={from:controls.getDistance(),to:maxZoomOut,elapsed:0};
+    dirty=true;
+  }
+  return {preset,north,overview,dispose(){
+    layer.remove();
     overlay.replaceChildren();abort.abort();renderer.setAnimationLoop(null);controls.dispose();observer.disconnect();
     rain.geometry.dispose();rain.material.dispose();
     dome.geometry.dispose();dome.material.dispose();

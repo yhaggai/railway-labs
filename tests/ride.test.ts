@@ -103,3 +103,31 @@ test('city scenery spans all six directional variants, including both branches',
     }
   }
 });
+
+test('station tours cover each exit once and keep railway stations distinct',async()=>{
+  const {entrances,stationViews}=await import('../src/ride/railStations.ts');
+  const {exits}=await import('../src/exits.ts');
+  assert.equal(entrances.length,exits.length);
+  assert.equal(new Set(entrances.map(e=>e.key)).size,exits.length);
+  for(const [id,ref,lat,lon] of exits){
+    const entry=entrances.find(e=>e.station===id&&e.ref===ref)!;
+    const view=stationViews[entry.key];
+    assert.ok(view.eye.every(Number.isFinite));
+    assert.ok(entry.centre.distanceTo(local([lon,lat]))<6);
+  }
+  assert.equal(Object.keys(stationViews).length,exits.length+6);
+});
+
+test('stadium tours target the mapped grounds and replace duplicate place labels',async()=>{
+  const {stationViews}=await import('../src/ride/railStations.ts');
+  const {inStadium}=await import('../src/ride/stadium.ts');
+  const names=['אצטדיון בלומפילד','אצטדיון המושבה'];
+  for(const [i,id] of (['bloomfield','stadium'] as const).entries()){
+    const {at:[x,y],venue}=stationViews[id];
+    assert.ok(venue&&inStadium(x,y));
+    assert.ok(inStadium(x+34,y+52));
+    assert.ok(!inStadium(x+145,y));
+    const places:Place[]=[['p',names[i],x,y],['p','פארק',x+120,y]];
+    assert.deepEqual(nearby(places,new Vector3(x,y,0)).map(p=>p.name),['פארק']);
+  }
+});

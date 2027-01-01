@@ -69,7 +69,7 @@ export function RailwayMap(props:Props) {
     const group=L.layerGroup();
     for(const row of exits){
       const station=stations.find(s=>s.station.id===row[0])?.station;
-      if(station)addExit(group,row,station.nameHe);
+      if(station)addExit(group,row);
     }
     const refresh=()=>{if(map.getZoom()>=16)group.addTo(map);else group.remove();};
     map.on('zoomend',refresh);

@@ -1,7 +1,9 @@
+import {stationDestination} from './network.ts';
+import {entrances,stationViews,type StationView} from './railStations.ts';
 import {ExitMap} from '../ExitMap.tsx';
 import {exits} from '../exits.ts';
 import {useEffect,useRef,useState} from 'react';
-import {TrainFront,Sun,Sunrise,Sunset,Moon,Cloud,CloudRain,CloudFog,ArrowLeft,ArrowLeftRight,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
+import {Car,TrainFront,Sun,Sunrise,Sunset,Moon,Cloud,CloudRain,CloudFog,ArrowLeft,ArrowLeftRight,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
 import {times,conditions,type Time,type Weather} from './atmosphere.ts';
 import {useLocalWeather} from './useLocalWeather.ts';
 import {fadeEnd} from './daylight.ts';
@@ -19,7 +21,9 @@ type Props={
   index:number;count:number;seek:(i:number)=>void;
 };
 
-function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:RideTarget;preset:{id:Preset}}){
+function Viewport({target,preset,locate,follow,navigate}:{navigate:(id:number)=>void;follow:()=>void;locate:(name:string)=>void;target:RideTarget;preset:{id:Preset}}){
+  const [overview,setOverview]=useState(false);
+  const onStation=useRef(navigate);onStation.current=navigate;
   const bearing=useRef(0);
   const dial=useRef<SVGSVGElement>(null);
   const overlay=useRef<HTMLDivElement>(null);
@@ -34,7 +38,7 @@ function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:Ride
       controller.current=startRide(canvas,overlay.current!,()=>latest.current,locate,()=>setWarning('חלק מנתוני העיר לא נטענו'),()=>setLoading(false),north=>{
         bearing.current=north;
         if(dial.current)dial.current.style.transform='rotate('+north+'rad)';
-      });
+      },setOverview,id=>onStation.current(id));
     }catch(error){
       console.error(error);setWarning('לא ניתן להפעיל תלת־ממד. יש לפתוח בדפדפן עם תמיכה ב־WebGL 2.');
     }
@@ -42,6 +46,10 @@ function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:Ride
   },[]);
   useEffect(()=>{controller.current?.preset(preset.id);},[preset]);
   return <><canvas ref={ref} aria-label="מבט על העיר מעל המסלול" /><div ref={overlay} className="city-labels"/>
+    {!loading&&!(preset.id in stationViews)&&<button className="ride-network" onClick={()=>overview?follow():controller.current?.overview()}>
+      {overview?<><TrainFront size={17}/>חזרה לרכבת</>:<><MapIcon size={17}/>R1 + R3</>}
+    </button>}
+    {overview&&<div className="network-key" dir="ltr"><b>R1</b><b>R3</b><span>מקווקו · מנהרה</span></div>}
     {!loading&&<button type="button" className="ride-compass" title="יישור המבט לצפון" aria-label="יישור המבט לצפון" onClick={()=>controller.current?.north()}>
       <svg ref={dial} style={{transform:'rotate('+bearing.current+'rad)'}} viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
         <text x="20" y="10" fill="white" textAnchor="middle" fontSize="10">N</text>
@@ -54,6 +62,7 @@ function Viewport({target,preset,locate}:{locate:(name:string)=>void;target:Ride
 export default function Ride({routes,current,source,initialDemo,enableLive,close,playing,toggle,index,count,seek}:Props){
   const [demo,setDemo]=useState(initialDemo);
   const [range,setRange]=useState(fadeEnd);
+  const [showCars,setShowCars]=useState(true);
   const [hd,setHd]=useState(true);
   const [immersive,setImmersive]=useState(false);
 
@@ -70,7 +79,8 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
     const stop=selected?.route.stops.find(s=>String(s.station.id)===params.get('station'));
     const time=Object.keys(times).find(key=>key===params.get('time')) as Time|undefined;
     const weather=Object.keys(conditions).find(key=>key===params.get('weather')) as Weather|undefined;
-    return {close:params.get('view')==='train',auto:params.get('auto')==='1',time,weather,id:selected?.id??demoRoutes[0].id, meters:stop?.position.meters, paused:!!stop};
+    const tour=Object.keys(stationViews).find(k=>k===params.get('tour')) as StationView|undefined;
+    return {tour,close:params.get('view')==='train',auto:params.get('auto')==='1',time,weather,id:selected?.id??demoRoutes[0].id, meters:stop?.position.meters, paused:!!stop};
   });
   const [auto,setAuto]=useState(entry.auto);
   const [manual,setManual]=useState({
@@ -89,7 +99,9 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const [moving,setMoving]=useState(!entry.paused);
   const [meters,setMeters]=useState(entry.meters??11285);
   const [variant,setVariant]=useState(entry.id);
-  const [preset,setPreset]=useState<{id:Preset}>({id:entry.close?'train':'chase'});
+  const [preset,setPreset]=useState<{id:Preset}>({id:entry.tour??(entry.close?'train':'chase')});
+  const visit=preset.id in stationViews?preset.id as StationView:null;
+  const [backView,setBackView]=useState<Preset>(entry.close?'train':'chase');
   const [hint,setHint]=useState(true);
   const service=routes.find(r=>r.id===(demo?variant:current.routeId));
   const route=service?.route;
@@ -114,7 +126,8 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
     const params=new URLSearchParams({
       line:service.line, direction:String(service.directionId), station:String(stationId)
     });
-    if(preset.id==='train')params.set('view','train');
+    if(visit)params.set('tour',visit);
+    if((visit?backView:preset.id)==='train')params.set('view','train');
     if(auto)params.set('auto','1');
     else {
       if(time!=='day')params.set('time',time);
@@ -125,7 +138,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   },[demo,service,stationId,auto,time,weather,preset.id]);
   const exitStop=route?.stops.filter(s=>exits.some(r=>r[0]===s.station.id))
     .sort((a,b)=>Math.abs(a.position.meters-(distance??0))-Math.abs(b.position.meters-(distance??0)))[0];
-  const run=demo?moving&&!finished&&exitId===null:source==='live'||playing;
+  const run=demo?!visit&&moving&&!finished&&exitId===null:source==='live'||playing;
   useEffect(()=>{
     const prev=document.body.style.overflow;document.body.style.overflow='hidden';
     const escape=(e:KeyboardEvent)=>{
@@ -163,6 +176,15 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const segment=next&&previous&&distance!==null?(distance-previous.position.meters)/(next.position.meters-previous.position.meters):null;
   const [turn,setTurn]=useState(0);
   const reverse=service && routes.find(r=>r.line===service.line && r.id!==service.id);
+  function navigate(id:number){
+    const destination=stationDestination(routes,service,id);
+    if(!destination)return;
+    setDemo(true);
+    setMoving(false);
+    setVariant(destination.service.id);
+    setMeters(destination.meters);
+    setPreset({id:'train'});
+  }
   function reverseDirection(){
     if(!reverse || !previous)return;
     const stops=reverse.route.stops;
@@ -188,13 +210,17 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   }
   const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['train','מבט מקרוב על הרכבת',TrainFront],['side','מהצד',View],['aerial','מבט על',MapIcon]];
   return <div className={immersive&&ready?"ride immersive":"ride"} dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
-    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,rate:demo?rate:1,demo,hd,turn,range,time,weather}} preset={preset}/>:
+    {ready?<Viewport navigate={navigate} follow={()=>setPreset({id:'train'})} locate={setStreet} target={{network:demoRoutes,route,meters:distance,playing:run,rate:demo?rate:1,showCars,demo,hd,turn,range,time,weather}} preset={preset}/>:
       <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
     {ready&&<button className="ride-expand" onClick={()=>setImmersive(!immersive)}
       aria-label={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'} title={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'}>
       {immersive?<Minimize size={19}/>:<Maximize size={19}/>}
     </button>}
     {ready&&!immersive&&<>
+      <button className="ride-cars" aria-label="מכוניות בכביש" aria-pressed={showCars}
+        title={showCars?'הסתרת מכוניות':'הצגת מכוניות'} onClick={()=>setShowCars(value=>!value)}>
+        <Car size={21}/>
+      </button>
       <button className="ride-scenery-toggle" popoverTarget="ride-scenery"
         aria-label="שעה ומזג אוויר" title={times[time]+' · '+conditions[weather]}>
         <SceneIcon size={20}/>
@@ -229,11 +255,32 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
         </div>
       </div>
     </>}
-    {ready&&!immersive&&exitStop&&<button className="ride-exits" onClick={()=>setExitId(exitStop.station.id)}><MapPin size={15}/>יציאות</button>}
-    {exitId!==null&&route&&<ExitMap key={service?.id} stops={route.stops} initial={route.stops.some(s=>s.station.id===exitId)?exitId:exitStop!.station.id} close={()=>setExitId(null)}/>}
+    {ready&&!visit&&!immersive&&exitStop&&<button className="ride-exits" onClick={()=>setExitId(exitStop.station.id)}><MapPin size={15}/>יציאות</button>}
+    {exitId!==null&&route&&<ExitMap key={service?.id} stops={route.stops} initial={route.stops.some(s=>s.station.id===exitId)?exitId:exitStop!.station.id} close={()=>setExitId(null)}
+      tour={demo?(id,ref)=>{
+        const entry=entrances.find(e=>e.station===id&&e.ref===ref);
+        if(entry){
+          setExitId(null);
+          setBackView(preset.id);
+          setPreset({id:entry.key});
+        }
+      }:undefined}/>}
+    {ready&&demo&&!immersive&&<div className="rail-visits">
+      <select aria-label="סיור בתחנות וביציאות" value={visit??''} onChange={e=>{
+        if(!visit)setBackView(preset.id);
+        setPreset({id:(e.target.value||backView) as Preset});
+      }}>
+        <option value="">{visit?'חזרה לנסיעה':'סיור בתחנות רכבת'}</option>
+        {['רכבת ישראל','דנקל · מתחמי יציאות','אתרים בסביבה'].map((name,i)=><optgroup key={name} label={name}>
+          {Object.entries(stationViews).filter(([id,site])=>(site.venue?2:Number(id==='arlo'||id.startsWith('exit-')))===i)
+            .map(([id,item])=><option key={id} value={id}>{item.title}</option>)}
+        </optgroup>)}
+      </select>
+      {visit&&<button onClick={()=>setPreset({id:backView})}>חזרה לנסיעה</button>}
+    </div>}
     <div className="ride-top">
       <div className="ride-modes">
-        <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);history.replaceState(history.state,'','#follow');}}><i/>{mode}</button>
+        <button aria-pressed={!demo} onClick={()=>{if(visit)setPreset({id:backView});if(demo)setStreet('');enableLive();setDemo(false);history.replaceState(history.state,'','#follow');}}><i/>{mode}</button>
         <button aria-pressed={demo} onClick={()=>setDemo(true)}>הדגמה</button>
       </div>
       <button className="ride-close" onClick={close} aria-label="חזרה למעקב"><ArrowLeft size={20}/></button>
@@ -249,7 +296,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
       <button className="ride-hd" title={hd?'מעבר למצב חסכוני':'הפעלת איכות גבוהה'} aria-label="איכות גבוהה HD" aria-pressed={hd} onClick={()=>setHd(value=>!value)}>HD</button>
       <button title="איפוס מצלמה" aria-label="איפוס מצלמה" onClick={()=>setPreset({id:'chase'})}><RotateCcw size={18}/></button>
     </div>}
-    <div className="ride-bottom">
+    <div className={visit?'ride-bottom station-visit':'ride-bottom'}>
       {hint&&ready&&<span className="ride-tip"><Orbit size={17}/>מבט מעל הקרקע · גרירה לסיבוב</span>}
       {demo&&route&&<div className="ride-selectors">
         <div className="ride-pick">

@@ -1,4 +1,4 @@
-import {exits,facilities,googleExit} from '../exits.ts';
+import {exits,exitHint,googleExit} from '../exits.ts';
 import {local} from './geometry.ts';
 import * as T from 'three';
 import {database} from './geodata.ts';
@@ -10,7 +10,7 @@ export function nearby(places:Place[],p:T.Vector3){
   const byName=new Map<string,{name:string;kind:string;x:number;y:number;distance:number}>();
   for(const row of places){
     const [kind,name,x,y]=row;
-    if(kind==='t')continue;
+    if(kind==='t'||name==='אצטדיון בלומפילד'||name==='אצטדיון המושבה')continue;
     const save=(a:number,b:number)=>{
       const distance=Math.hypot(a-p.x,b-p.y);
       if(distance<230&&distance<(byName.get(name)?.distance??Infinity))byName.set(name,{name,kind,x:a,y:b,distance});
@@ -26,15 +26,16 @@ export function nearby(places:Place[],p:T.Vector3){
 }
 
 export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
-  const pins=exits.map(([station,ref,lat,lon,,street])=>{
+  const pins=exits.map(([station,ref,lat,lon])=>{
     const pin=overlay.appendChild(document.createElement('a'));
     pin.className='exit-pin';
     pin.href=googleExit(lat,lon);
     pin.target='_blank';
     pin.rel='noopener';
     pin.textContent=ref||'↗';
-    pin.title='יציאה '+ref+(street?' · ליד '+street:'')+' · '+facilities(station,ref)+' · פתיחה בגוגל מפות';
-    pin.setAttribute('aria-label',pin.title);
+    const hint=exitHint(station,ref);
+    pin.dataset.hint=hint;
+    pin.setAttribute('aria-label',hint+' · פתיחה בגוגל מפות');
     pin.hidden=true;
     const point=local([lon,lat]);
     point.z=2;
@@ -115,6 +116,8 @@ export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
       const x=(1+v.x)*w/2,y=(1-v.y)*h/2;
       if(Math.abs(v.z)>1||x<16||x>right-14||y<top||y>bottom)continue;
       pin.hidden=false;
+      pin.style.setProperty('--hint-shift',String(T.MathUtils.clamp(x,132,w-132)-x)+'px');
+      pin.classList.toggle('hint-below',y<200);
       pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
       used.push({x,y,width:28});
     }

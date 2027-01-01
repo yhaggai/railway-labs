@@ -1,3 +1,5 @@
+import {stadium,inStadium} from './stadium.ts';
+import {railStations,entrances} from './railStations.ts';
 import type {Stop} from '../routes.ts';
 import {car} from './car.ts';
 import type {Railway} from './geometry.ts';
@@ -82,6 +84,8 @@ function vehicle(props:Batch,lamps:Batch,beams:Batch,seed:number){
 export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3,range:number,state:Atmosphere,rideFocus:T.Vector3,rail:Railway,meters:number,stops:Stop[]){
   const drawRadius=range+patchStep;
   const origin=new T.Vector2(focus.x,focus.y);
+  railStations(group,origin);
+  stadium(group,origin,state);
   const far=city.features.filter(f=>f.center.distanceTo(origin)<drawRadius+f.radius);
   const features=far.filter(f=>f.center.distanceTo(origin)<455+f.radius);
   const floor=ground(features,city.textures,origin,city.details);
@@ -131,7 +135,8 @@ export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3,r
   const free=openGround(features,origin);
   const planted:number[][]=[];
   function tree(x:number,y:number,r:number,height?:number){
-    if(!near(x,y)||!free(x,y))return;
+    if(!near(x,y)||inStadium(x,y)||!free(x,y))return;
+    if(entrances.some(e=>Math.hypot(x-e.centre.x,y-e.centre.y)<9+r))return;
     const clearance=Math.max(5.4,3.2+r);
     if(corridor.some(p=>(p.x-x)**2+(p.y-y)**2<clearance**2))return;
     const seed=Math.abs(Math.floor(x*31+y*79));
@@ -193,8 +198,10 @@ export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3,r
     matrix.multiplyMatrices(pose,batch.items[index][1]);
     mesh.setMatrixAt(index,matrix);
   }
-  function animate(seconds:number){
+  function animate(seconds:number,showCars=true){
     lights.visible=state.windowLight.value>0;
+    vehicles.visible=glow.visible=cones.visible=showCars;
+    if(!showCars)return;
     for(const [index,{first,end,offset,path,speed,lane}] of traffic.entries()){
       const margin=path.loop?0:2.3;
       const position=margin+T.MathUtils.euclideanModulo(offset+seconds*speed,path.length-2*margin);

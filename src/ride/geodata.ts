@@ -76,18 +76,21 @@ async function surface(name:string,signal:AbortSignal){
     return await createImageBitmap(await res.blob());
   }catch{return null;}
 }
+// Replace coarse station blocks and surveyed roof volumes with open platforms.
+const stationShells=[[-3632,5738],[-3690.25,5753.5],[-3662.5,5826.25],[-3716.5,5765.75],[-3708.25,5778.5],[-3726.5,5763.5],
+  [5957.8,11772.6],[6085.2,11535.85],[6206.15,11571.55],[-3514,6474],[-1560,7263],[-260,9286],[-142,9393],[-79.25,9295.5],[-162,9312],[-203,9328],[-646,8148],[-648,8014]].map(([x,y])=>new T.Vector2(x,y));
 export async function loadCity(signal:AbortSignal){
   const optional=(name:string):Promise<number[][]>=>database<number[][]>(name,signal).catch(()=>[]);
-  const [osm,heights,crowns,pavement,asphalt,grass,source,horizon,regional,details]=await Promise.all([
+  const [osm,heights,crowns,pavement,asphalt,grass,source,horizon,regional,details,segula]=await Promise.all([
     database<number[][]>('corridor',signal),optional('heights'),optional('canopy'),
     surface('concrete_floor_worn_02',signal),surface('aerial_asphalt_01',signal),surface('aerial_grass_rock',signal),
     surface('tel-aviv-facades',signal),optional('horizon'),
-    optional('regional-canopy'),optional('street-details')
+    optional('regional-canopy'),optional('street-details'),optional('segula')
   ]);
   const textures={pavement,asphalt,grass};
   const facades={...facadeAtlas(source),detailed:{value:true}};
   source?.close();
-  return {features:scenery(osm.concat(horizon),heights),crowns:crowns.concat(regional),details,textures,facades,
+  return {features:scenery(osm.concat(horizon,segula),heights).filter(f=>f.kind!==kind.building||!stationShells.some(p=>f.center.distanceTo(p)<1.3)),crowns:crowns.concat(regional),details,textures,facades,
     dispose(){facades.map.dispose();for(const image of Object.values(textures))image?.close();}};
 }
 export type City=Awaited<ReturnType<typeof loadCity>>;
