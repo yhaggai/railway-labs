@@ -18,7 +18,7 @@ function label(text:string) {
 type Props = {
   gps?:AnalyzedFix[]; events?:JourneyEvent[]; gpsLayers?:JourneyLayers; gpsIndex?:number; onGpsSelect?:(index:number)=>void;
   route:Route; variants:Variant[]; variant:Variant; stations:Stop[]; osm:OSMData; research:boolean;
-  points:boolean; comparison:boolean; follow:boolean; meters:number; selected:number|null;
+  points:boolean; comparison:boolean; follow:boolean; meters:number; showTrain?:boolean; selected:number|null;
   onTrack:(meters:number)=>void; onStation:(stop:Stop)=>void; onOtherStation:(platformId:number)=>void; onOtherTrack:(variant:Variant,point:Coord)=>void;
 };
 
@@ -44,13 +44,13 @@ export function RailwayMap(props:Props) {
     layers.current=L.layerGroup().addTo(map);
     gpsGroup.current=L.layerGroup().addTo(map);
     gpsSelected.current=L.layerGroup().addTo(map);
-    train.current=L.marker([0,0],{ interactive:false, zIndexOffset:800 }).addTo(map);
+    train.current=L.marker([0,0],{ interactive:false, zIndexOffset:800 });
     const resize=new ResizeObserver(()=>map.invalidateSize({pan:false}));
     resize.observe(container.current!);
     return ()=>{resize.disconnect();map.remove();mapRef.current=null;};
   },[]);
 
-  const {route,variant,variants,osm,research,stations,points,comparison,selected,meters,follow}=props;
+  const {route,variant,variants,osm,research,stations,points,comparison,selected,meters,follow,showTrain=true}=props;
   useEffect(()=>{
     const map=mapRef.current!;
     const fit=()=>{
@@ -123,14 +123,17 @@ export function RailwayMap(props:Props) {
   },[route,variant,variants,osm,research,stations,points,comparison,selected]);
 
   useEffect(()=>{
+    const map=mapRef.current!, marker=train.current!;
+    if(!showTrain){marker.remove();return;}
     const position=route.track.at(meters);
     const coordinate=latLng(position.coordinates);
     train.current!.setLatLng(coordinate).setIcon(L.divIcon({
       className:'train-marker', iconSize:[32,32], iconAnchor:[16,16],
       html:`<span style="transform:rotate(${position.heading}deg)">▲</span>`,
     }));
+    if(!map.hasLayer(marker)) marker.addTo(map);
     if(follow) mapRef.current!.panTo(coordinate,{animate:false});
-  },[route,meters,follow]);
+  },[route,meters,follow,showTrain]);
 
   const {gps,events,gpsLayers,gpsIndex}=props;
   useEffect(()=>{

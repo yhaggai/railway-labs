@@ -1,0 +1,92 @@
+import {Vector2} from 'three';
+import {kind,scenery} from '../src/ride/geodata.ts';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import {routes} from '../scripts/benchmark.ts';
+import {local,railway} from '../src/ride/geometry.ts';
+import {nearby,type Place} from '../src/ride/places.ts';
+import {drawRadius,fadeEnd,patchStep} from '../src/ride/daylight.ts';
+
+test('3D follows measured chainage on every service, including bends and terminals',()=>{
+  for(const {route} of routes){
+    const rail=railway(route.track);
+    for(const stop of route.stops){
+      const {p,angle}=rail.pose(stop.position.meters);
+      assert.ok(p.distanceTo(local(stop.position.coordinates))<.2);
+      const next=rail.at(stop.position.meters+2).sub(p);
+      assert.ok(next.y*Math.cos(angle)-next.x*Math.sin(angle)>1);
+    }
+    for(const m of [0,route.track.length]){
+      assert.ok(rail.at(m-13).distanceTo(rail.at(m+13))>22);
+    }
+  }
+});
+test('3D uses station-specific surface and underground geometry',()=>{
+  const {route}=routes[2];
+  const rail=railway(route.track);
+  for(const [name,below] of [['Bloomfield Stadium',false],['Carlebach',true],['Arlozorov',true],['Kroll',false]] as const){
+    const stop=route.stops.find(s=>s.station.nameEn===name)!;
+    assert.equal(rail.underground(stop.position.meters),below);
+  }
+});
+test('city data is decodable and includes OSM buildings, streets and green areas',()=>{
+  const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/corridor.gz',import.meta.url))).toString());
+  for(const kind of [1,2,3,4,5,6,7,8,9,10,11])assert.ok(rows.some(r=>r[0]===kind));
+  assert.ok(rows.every(r=>r.length%2===0&&r.length>=([2,5,8,11].includes(r[0])?6:8)&&r.every(Number.isFinite)));
+});
+test('the extended skyline surrounds both branches and fades before a patch boundary',()=>{
+  assert.ok(fadeEnd>510&&fadeEnd+patchStep<=drawRadius);
+  const rows:number[][]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/horizon.gz',import.meta.url))).toString());
+  assert.ok(rows.every(row=>row.length>=6&&row.length%2===0&&row.every(Number.isFinite)));
+  assert.ok(rows.some(row=>row[0]===kind.street));
+  const skyline=scenery(rows,[]).filter(f=>f.kind===kind.building);
+  for(const {id,route} of routes){
+    const rail=railway(route.track);
+    for(const fraction of [0,.25,.5,.75,1]){
+      const p=rail.at(fraction*route.track.length);
+      const center=new Vector2(p.x,p.y);
+      assert.ok(skyline.some(f=>{
+        const d=f.center.distanceTo(center);
+        return d>510&&d<fadeEnd;
+      }),'Missing distant buildings along '+id+' at '+fraction);
+    }
+  }
+});
+test('underground fixes locate streets and landmarks on the surface',()=>{
+  const data:Place[]=JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/places.gz',import.meta.url))).toString());
+  const route=railway(routes[2].route.track);
+  assert.ok(route.underground(11300));
+  const places=nearby(data,route.at(11300));
+  assert.equal(places[0].name,'מנחם בגין');
+  assert.ok(places[0].distance<6);
+  assert.ok(places.some(p=>p.name==='מרכז עזריאלי'&&p.distance<100&&p.kind==='p'));
+  assert.ok(!data.some(([kind,name])=>kind!=='p'&&name.startsWith('מנהרת')));
+  assert.ok(nearby(data,route.at(8500)).some(p=>p.name==='פארק המסילה'));
+});
+
+test('city scenery spans all six directional variants, including both branches',()=>{
+  const layer=(file:string):number[][]=>JSON.parse(gunzipSync(readFileSync(new URL('../public/ride/'+file+'.gz',import.meta.url))).toString());
+  const data=scenery(layer('corridor'),layer('heights'));
+  assert.equal(routes.length,6);
+  const az=railway(routes[2].route.track).at(11300);
+  const center=new Vector2(az.x,az.y);
+  const towers=data.filter(f=>f.kind===kind.building&&center.distanceTo(f.center)<170&&f.size>148);
+  assert.deepEqual(towers.map(f=>f.size).sort((a,b)=>a-b),[154,169,187]);
+  assert.ok(layer('canopy').some(([x,y,d])=>d>0&&Math.hypot(x-az.x,y-az.y)<100));
+  for(const {id,route} of routes){
+    const rail=railway(route.track);
+    for(let m=0;m<route.track.length;m+=100){
+      const {x,y}=rail.at(m);
+      let buildings=0,streets=0;
+      for(const f of data){
+        if(Math.abs(x-f.center.x)>300||Math.abs(y-f.center.y)>300)continue;
+        if(f.kind===kind.building)buildings++;
+        if(f.kind===kind.street)streets++;
+        if(buildings&&streets)break;
+      }
+      assert.ok(buildings&&streets,'Empty patch on variant '+id+' at '+m+' m');
+    }
+  }
+});

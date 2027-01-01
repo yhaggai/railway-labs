@@ -1,6 +1,6 @@
-# Railway Lab · Phase 1
+# Railway Lab
 
-Railway Lab is a manual explorer for the Tel Aviv Red Line. It loads a versioned geographic snapshot in the browser and uses Leaflet and OpenStreetMap for the map. The train slider moves a marker along the selected directional GTFS shape. The application has no backend and performs no position estimation.
+Railway Lab is a tracker and explorer for the Tel Aviv Red Line. It loads a versioned geographic snapshot in the browser and uses Leaflet and OpenStreetMap for the map. The train slider moves a marker along the selected directional GTFS shape. Position estimation runs in the browser.
 
 ## Run locally
 
@@ -82,3 +82,43 @@ The validator samples each GTFS shape every 10 m and measures horizontal offsets
 - `src/track.ts` provides WGS84 ellipsoidal segment lengths, geodesic interpolation and headings via GeographicLib. Closest-track selection uses a local tangent approximation for the short segments, then evaluates the selected chainage geodesically. Curvature is signed heading change in radians per meter over a configurable window. Reversal remaps cumulative distances and level intervals.
 - `src/routes.ts` associates projected directional platforms, schedules, and the research range with a track.
 - `src/Map.tsx` and `src/main.tsx` render the map and inspection controls. The geographic engine and model can be imported without a browser or Leaflet. Future recordings can refer to the snapshot, route ID, shape ID and chainage.
+
+### Passenger tracker (experimental)
+
+Use HTTPS in Android Chrome, grant precise location and motion, and keep the screen on. Live starts collecting on page load. **Save recording JSON** downloads a local snapshot containing raw GPS, acceleration, rotation, gravity, manual markers and the exact filter input sequence. Save before closing or refreshing. A short same-tab reload can warm up the engine from up to five minutes of sessionStorage observations, but does not restore unsaved raw samples. No cloud upload is configured in this checkout. Location files are sensitive. Keep them outside Git.
+
+Replay accepts saved snapshots and legacy Sensor Recorder exports. Generic Sensors can have an uptime clock. For clearly incompatible clocks the importer estimates a common offset from the first co-started samples, with DeviceMotion preferred when available. Legacy GPS beyond session end is excluded, not shifted to match annotations. Detection confidence is heuristic. A parallel road can resemble rail travel. Shared track can identify a direction without resolving the service. The displayed variant is a geometry reference until branches separate.
+
+Run Node 24 commands from the project root.
+
+- `npm test` runs unit and controlled tracking regressions.
+- `node scripts/benchmark.ts` runs synthetic journeys on the GTFS shapes.
+- `node scripts/benchmark.ts /path/to/recording.json 1 23` additionally evaluates the Bialik to Kiriyat Arieh journey assuming consecutive arrivals starting at Ben Gurion (zero-based stop 23 in variant 1). Supply the reference variant and first marked stop for other files. Labels never enter the filter. The report compares next-station calls 10 s before taps, arrival delays within ±45 s and along-track distance errors at taps including uncertain estimates. Reset times measure delay to any station prediction, not necessarily a correct one.
+
+For missing arrival taps, pass explicit zero-based stop indices in marker order. Example for the westbound recording with only a departure tap at Ben Gurion, inferred from the location sequence, is `node scripts/benchmark.ts /path/to/ride.json 6 2,4,5,6,7,8,9,10,11`. The tracker uses no manual labels. During station dwell the large title shows the current station. Amber progress estimates travel from motion and elapsed running time after departure. It stays below 100% until the engine detects arrival. The green bar then holds at 100% for the completed leg until departure. GPS progress uses distance along the route.
+
+## The city above the ride
+
+Open `/#ride` for an explicit moving demo without a location request, or `/#follow` to track live. Use Chrome with WebGL 2. Drag to orbit, pinch or scroll to zoom. Use the four-corner button for an unobstructed view and tap again to restore the overlays. The presets reset the viewing angle relative to the direction of travel. The camera stays above ground through tunnels. A dot marks the surface projection of the estimated position. A dashed line indicates the route ahead. Labels show nearby mapped streets and landmarks in Hebrew. The camera follows the active tracking state, including marked estimates during GPS loss, and waits if that state has no fix. Demo movement and stops are simulated independently and never enter sensor logs. To inspect a JSON recording, load it in Replay, open the 3D camera, then play or seek. Closing the camera leaves the tracker mounted.
+
+The perspective controls and sunlight setup adapt [TLV3D's interactive lab](https://github.com/yhaggai/tlv3d/tree/interactive-city-lab) (Isometric City, MIT, © Dmytro Krasun). See [license](public/ride/TLV3D-LICENSE.txt) and [upstream credits](public/ride/TLV3D-ATTRIBUTION.md). No painted tiles or private archives are required.
+
+The [corridor](public/ride/corridor.gz), [horizon](public/ride/horizon.gz) and [places](public/ride/places.gz) datasets are © OpenStreetMap contributors, distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Source is the [Geofabrik Israel and Palestine extract](https://download.geofabrik.de/asia/israel-and-palestine.html), replication timestamp 2026-12-31T21:24:20Z. Rebuild both scenery layers with [scripts/corridor.py](scripts/corridor.py) and labels with [scripts/places.py](scripts/places.py) from the repository root, each with the same PBF path as its argument.
+
+The 3D corridor follows all six GTFS variants, including Kiryat Aryeh. The inner map extends about 510 m to either side of the tracks. A simplified outer band adds buildings, roads and land cover out to 830 m. The renderer draws a 760 m radius around each patch center and reuses its shadow map for up to 85 m of travel. Haze increases with depth and blends the outer scenery into the blue sky by 675 m from the rider. This hides the boundary even just before the next update. All assets ship with the app.
+
+### Local HD façades and reflections
+
+The **HD** control in the camera toolbar starts enabled in Demo, Live and Replay. Toggle it to reduce rendering resolution and the cost of reflections. The old `/#scan` link opens the same local demo as `/#ride`. The 3D renderer makes no requests to a scan service. Load the city assets before entering a tunnel.
+
+[The four façade samples](public/ride/tel-aviv-facades.webp) were created with ImageGen. They illustrate glass curtain walls, ribbed office towers, plaster with shutters and planted balconies. They are synthetic, so the windows and finishes may differ from those at the mapped addresses. The browser aligns the four storeys of each sample, estimates glass coverage from pane boundaries and color, and packs the mask into the alpha channel. All walls share one four-layer texture array across scenery updates. Seeded offsets and whole bays fit each wall, including curved towers. If the image is unavailable, the viewer draws alternative materials locally.
+
+Window reflections change as the camera rotates. A local height field approximates surrounding walls and rooftops, and a street texture supplies reflected ground detail. The effect fades toward sky reflections in the distance. In an unobstructed view, drag vertically to see more of the sky or zoom in to inspect the glass.
+
+### Local sources and visual accuracy
+
+The [building survey](public/ride/heights.gz) and [canopy samples](public/ride/canopy.gz) are separate extracts from the [Tel Aviv-Yafo Municipality](https://opendatasource.tel-aviv.gov.il/). Source layers are [513, buildings](https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/513) and [574, 2024 tree canopy](https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/574). To refresh these, install Python packages `requests` and `shapely`, then run `python scripts/municipal.py /tmp/tlv-cache` with an empty cache. The extractor uses the 2019 height field where available and storey counts elsewhere. Canopy polygons supply representative crown positions and diameters. They do not count individual trees.
+
+The viewer prefers separate OSM podium and tower geometry and fills gaps with municipal data where available. It rejects some implausible heights and estimates the heights of unmeasured buildings. Façades, windows, equipment, planting outside surveyed areas, vehicles and the lighting are illustrative. Terrain is flat.
+
+Surface textures are [Aerial Asphalt 01](https://polyhaven.com/a/aerial_asphalt_01), [Concrete Floor Worn 02](https://polyhaven.com/a/concrete_floor_worn_02) and [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) from [Poly Haven, CC0](https://polyhaven.com/license), packaged locally as WebP from the 1K diffuse maps.
