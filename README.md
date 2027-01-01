@@ -1,6 +1,6 @@
-# Railway Lab · Phase 1
+# Railway Lab
 
-Railway Lab is a manual explorer for the Tel Aviv Red Line. It loads a versioned geographic snapshot in the browser and uses Leaflet and OpenStreetMap for the map. The train slider moves a marker along the selected directional GTFS shape. The application has no backend and performs no position estimation.
+Railway Lab is a tracker and explorer for the Tel Aviv Red Line. It loads a versioned geographic snapshot in the browser and uses Leaflet and OpenStreetMap for the map. The train slider moves a marker along the selected directional GTFS shape. Position estimation runs in the browser.
 
 ## Run locally
 
@@ -96,3 +96,11 @@ Run Node 24 commands from the project root.
 - `node scripts/benchmark.ts /path/to/recording.json 1 23` additionally evaluates the Bialik to Kiriyat Arieh journey assuming consecutive arrivals starting at Ben Gurion (zero-based stop 23 in variant 1). Supply the reference variant and first marked stop for other files. Labels never enter the filter. The report compares next-station calls 10 s before taps, arrival delays within ±45 s and along-track distance errors at taps including uncertain estimates. Reset times measure delay to any station prediction, not necessarily a correct one.
 
 For missing arrival taps, pass explicit zero-based stop indices in marker order. Example for the westbound recording with only a departure tap at Ben Gurion, inferred from the location sequence, is `node scripts/benchmark.ts /path/to/ride.json 6 2,4,5,6,7,8,9,10,11`. The tracker uses no manual labels. During station dwell the large title shows the current station. Amber progress estimates travel from motion and elapsed running time after departure. It stays below 100% until the engine detects arrival. The green bar then holds at 100% for the completed leg until departure. GPS progress uses distance along the route.
+
+## 3D ride camera
+
+Open `/#ride` for an explicit moving demo without a location request, or `/#follow` to track live. Use Chrome with WebGL 2. Drag to orbit, pinch or scroll to zoom. The presets reset the viewing angle relative to the train. The camera follows the active tracking state, including marked estimates during GPS loss, and waits if that state has no fix. Demo movement and stops are simulated independently and never enter sensor logs. To inspect a JSON recording, load it in Replay, open the 3D camera, then play or seek. Closing the camera leaves the tracker mounted.
+
+The perspective controls and sunlight setup adapt [TLV3D's interactive lab](https://github.com/yhaggai/tlv3d/tree/interactive-city-lab) (Isometric City, MIT, © Dmytro Krasun). See [license](public/ride/TLV3D-LICENSE.txt) and [upstream credits](public/ride/TLV3D-ATTRIBUTION.md). No painted tiles or private archives are required.
+
+The [corridor database](public/ride/corridor.gz) is © OpenStreetMap contributors, distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Source is the [Geofabrik Israel and Palestine extract](https://download.geofabrik.de/asia/israel-and-palestine.html), replication timestamp 2026-12-31T21:24:20Z. Rebuild with [scripts/corridor.py](scripts/corridor.py) from the repository root. Geometry includes simplified building outlines, streets and parks along all variants. Building heights use OSM heights or levels when present, with illustrative defaults elsewhere. Trees, vehicles, façades, train, platforms and tunnel cutaways are stylized. Terrain is flat. Obstructing buildings are lowered to keep the train visible. Track centre lines use the directional GTFS geometry with display offsets for the two rails.

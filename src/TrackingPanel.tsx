@@ -1,12 +1,27 @@
-import {useEffect,useMemo,useState,useRef} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useMemo,useState,useRef} from 'react';
 import {TrackingEngine} from './tracking.ts';
 import type {CandidateRoute,TrackingState,TrackingInput} from './tracking.ts';
 import {runReplay} from './trackingReplay.ts';
 import {ReplayChart} from './ReplayChart.tsx';
 import type {ReplayFrame,RecordedEvent} from './trackingReplay.ts';
 
+const Ride=lazy(()=>import('./ride/Ride.tsx'));
 const labels:Record<TrackingState['status'],string>={searching:'מחפש נסיעה ברכבת',possible:'נסיעה אפשרית — בודק כיוון',tracking:'נסיעה זוהתה',uncertain:'מיקום לא ודאי', 'not-detected':'לא זוהתה נסיעה ברכבת'};
 export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[];onTrackingChange:(state:TrackingState|null)=>void}){
+  const [deferLive,setDeferLive]=useState(()=>location.hash==='#ride');
+  const [camera,setCamera]=useState(()=>location.hash==='#ride'?'demo':location.hash==='#follow'?'follow':null);
+  const closeCamera=useCallback(()=>{
+    setCamera(null);setDeferLive(false);
+    if(['#ride','#follow'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+  },[]);
+  useEffect(()=>{
+    const change=()=>{
+      if(location.hash==='#follow')setDeferLive(false);
+      setCamera(location.hash==='#ride'?'demo':location.hash==='#follow'?'follow':null);
+    };
+    window.addEventListener('hashchange',change);
+    return ()=>window.removeEventListener('hashchange',change);
+  },[]);
   const [mode,setMode]=useState<'live'|'replay'>('live');
   const [state,setState]=useState<TrackingState>(()=>new TrackingEngine(routes).state());
   const [notice,setNotice]=useState('');
@@ -25,7 +40,7 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
   const stamp=()=>({mono:performance.now(),epoch:Date.now()});
   const engine=useMemo(()=>new TrackingEngine(routes),[routes,mode]);
   useEffect(()=>{
-    if(mode!=='live')return;
+    if(mode!=='live'||deferLive)return;
     let active=true;
     const start=performance.now();
     let motion=0,gps=0;
@@ -86,7 +101,7 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
 
     },200);
     return ()=>{active=false;window.removeEventListener('devicemotion',onMotion);clearInterval(timer);if(watch!==undefined)navigator.geolocation.clearWatch(watch);};
-  },[engine,mode]);
+  },[engine,mode,deferLive]);
   useEffect(()=>{
     if(mode!=='replay'||!playing||!frames.length)return;
     if(index>=frames.length-1){setPlaying(false);return;}
@@ -117,6 +132,15 @@ export function TrackingPanel({routes,onTrackingChange}:{routes:CandidateRoute[]
   }
   return <section className="position-card" aria-label="Automatic railway tracking" style={{marginBottom:20,padding:20}}>
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h2 style={{margin:0}}>Railway Tracker <small>· Experimental</small></h2><div><button className="outline" aria-pressed={mode==='live'} onClick={()=>{setMode('live');setPlaying(false);}}>Live</button> <button className="outline" aria-pressed={mode==='replay'} onClick={()=>{if(mode==='live'&&(gpsCount||motionCount))exportLog();setMode('replay');setNotice('');}}>Replay</button></div></div>
+    <div style={{direction:'rtl',display:'flex',gap:8,marginTop:14,flexWrap:'wrap'}}>
+      <button className="outline" style={{background:'#18334a',color:'white'}} onClick={()=>setCamera('follow')}>מצלמת תלת־ממד</button>
+      <button className="outline" onClick={()=>setCamera('demo')}>נסיעת הדגמה</button>
+    </div>
+    {camera&&<Suspense fallback={<p>טוען תצוגת תלת־ממד…</p>}>
+      <Ride key={camera} routes={routes} current={current} source={mode} enableLive={()=>setDeferLive(false)} initialDemo={camera==='demo'} close={closeCamera} playing={playing}
+        index={index} count={frames.length} seek={i=>{setPlaying(false);setIndex(i);}}
+        toggle={()=>{if(index===frames.length-1)setIndex(0);setPlaying(p=>!p);}}/>
+    </Suspense>}
     <div dir="rtl" style={{textAlign:'center',padding:'24px 8px'}} aria-live="polite">
       <p style={{color:'#64748b'}}>{labels[current.status]}</p>
       <div style={{fontSize:14}}>{current.atStation?'עכשיו בתחנה':'התחנה הבאה'}</div>

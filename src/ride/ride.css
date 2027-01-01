@@ -1,0 +1,35 @@
+.ride{position:fixed;inset:0;z-index:5000;background:linear-gradient(#243a4b,#101d29);color:white;isolation:isolate;font:15px Arial,sans-serif;overscroll-behavior:none;--glass:rgba(14,29,42,.91);--stroke:1px solid #ffffff24}
+.ride canvas{display:block;width:100%;height:100%;touch-action:none}
+.ride button,.ride select{border:none;border-radius:50px;color:white;background:none;cursor:pointer;display:flex;justify-content:center;align-items:center;gap:7px;min-height:42px;min-width:42px;font-weight:bold}
+.ride button:hover{background:#ffffff29}
+.ride-top,.ride-bottom,.ride-cameras,.ride-modes,.ride-info,.ride-tip,.ride-sign,.ride-pick{display:flex;align-items:center}
+.ride-top{position:absolute;top:max(16px,env(safe-area-inset-top));left:16px;right:16px;justify-content:space-between;pointer-events:none}
+.ride-top>*,.ride-bottom>*{pointer-events:auto}
+.ride-modes,.ride-cameras,.ride .ride-close,.ride-panel,.ride-pick,.ride-tip{background:var(--glass);border:var(--stroke);border-radius:28px;box-shadow:0 4px 20px #0c1b2e23;backdrop-filter:blur(12px)}
+.ride-modes,.ride-cameras{padding:4px;gap:3px}
+.ride-modes button{min-height:35px;padding:0 15px;font-size:14px}
+.ride-modes i{width:7px;height:7px;background:#65e2af;border-radius:50%}
+.ride button[aria-pressed=true]{background:#f7fbff;color:#12263a}
+.ride-cameras{position:absolute;right:16px;top:43%;transform:translateY(-50%);flex-direction:column}
+.ride-bottom{position:absolute;bottom:max(5px,env(safe-area-inset-bottom));width:min(446px,calc(100% - 24px));right:50%;transform:translateX(50%);flex-direction:column;gap:8px;pointer-events:none}
+.ride-tip,.ride-pick{font-size:13px;padding:8px 14px;gap:6px}
+.ride-pick{padding:0 12px;max-width:100%}
+.ride-pick select{min-height:34px;appearance:none;max-width:calc(100% - 18px)}
+.ride-pick option{color:#172431;background:white}
+.ride-panel{width:100%;padding:15px 17px 9px;border-radius:21px}
+.ride-info{gap:13px}
+.ride-sign{background:#e6414c;width:42px;height:42px;border-radius:13px;justify-content:center}
+.ride-destination,.ride-readout{display:grid;gap:2px}
+.ride-panel small{font-size:12px;color:#c6d7df}
+.ride-destination strong,.ride-readout b{font-size:22px;letter-spacing:-.5px}
+.ride-readout{margin-right:auto;text-align:left;font-variant-numeric:tabular-nums}
+.ride-panel button{background:#ffffff1f}
+.ride-panel input,.ride-panel progress{width:100%;margin:7px 0 0;accent-color:#ff5662;cursor:pointer;direction:ltr}
+.ride-credit{font:10px Arial;color:white;background:#13212bbd;border-radius:6px;padding:3px 6px;text-decoration:none}
+.ride-empty,.ride-warning{position:absolute;top:40%;right:50%;transform:translate(50%,-50%);text-align:center;width:min(90%,420px)}
+.ride-empty button{background:#db3747;padding:0 16px;margin:auto}
+@media(max-height:550px){.ride-cameras{top:50%;right:7px}.ride-tip,.ride-pick,.ride-sign{display:none}.ride-bottom{width:min(360px,65%);gap:2px}.ride-panel{padding:6px 14px}.ride-panel input{margin:0}.ride-panel strong,.ride-panel b{font-size:17px}.ride-top{top:7px}}
+@media(max-width:650px) and (min-height:551px){
+  .ride-cameras{flex-direction:row;top:78px;right:50%;transform:translateX(50%);padding:3px}
+  .ride-cameras button{min-width:42px;min-height:38px}
+}
