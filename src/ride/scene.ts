@@ -12,7 +12,7 @@ import {clearPitch} from './sightline.ts';
 import { loadCity,type City,type Feature,kind } from './geodata.ts';
 
 export type View='train'|'chase'|'side'|'aerial';
-export type RideTarget={route:Route;meters:number;playing:boolean;demo:boolean;hd:boolean;turn:number;range:number;time:Time;weather:Weather};
+export type RideTarget={route:Route;meters:number;playing:boolean;rate:number;demo:boolean;hd:boolean;turn:number;range:number;time:Time;weather:Weather};
 const tau=Math.PI*2;
 const angleDelta=(x:number)=>Math.atan2(Math.sin(x),Math.cos(x));
 
@@ -214,7 +214,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     }
     resetPitch=false;
     if(patch&&(target.playing||dirty)){
-      if(target.playing)trafficTime+=dt;
+      if(target.playing)trafficTime+=dt*target.rate;
       patch.animate(trafficTime);
       dirty=true;
     }

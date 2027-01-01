@@ -141,3 +141,31 @@
 @media(max-width:650px),(max-height:550px) and (max-width:759px){
   .ride .ride-compass{top:calc(var(--ride-top) + 108px);left:8px}
 }
+
+.ride .ride-speed{flex:none;background:#ffffff1f;padding:0 5px 0 9px;font: bold 14px Arial,sans-serif;min-height:36px}
+.ride-speed option{background:white;color:#172431}
+@media(max-width:465px){
+  .ride-panel .ride-destination small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ride .ride-speed{padding:0 2px;font-size:13px}
+}
+.ride .ride-exits{position:absolute;top:calc(var(--ride-top) + 105px);left:16px;background:var(--glass);padding:0 12px;min-height:36px}
+.ride .ride-exits:hover,.ride .exit-row:hover{background:#23505a}
+@media(max-width:650px),(max-height:550px) and (max-width:759px){
+  .ride .ride-exits{top:calc(var(--ride-top) + 111px);left:56px}
+}
+.exit-dialog{width:min(420px,94vw);max-height:90dvh;padding:14px;border:1px solid #ffffff35;color:white;background:#102435;border-radius:22px;margin:auto}
+.exit-dialog::backdrop{background:#04132399}
+.exit-dialog header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.exit-dialog header button{margin-right:auto}
+.ride .exit-dialog select{background:#ffffff19;padding:0 12px;font-size:16px}
+.exit-dialog option{color:#142634;background:white}
+.exit-map{height:clamp(180px,36dvh,350px);border-radius:13px}
+.ride .exit-row{display:flex;align-items:center;min-height:52px;padding:6px;color:white;text-decoration:none;width:100%;justify-content:flex-start;gap:12px;border-radius:8px;font-size:15px}
+.exit-row b{width:26px}
+.exit-dialog small{display:block;color:#bfced8;line-height:1.5}
+
+.city-labels .exit-pin{position:absolute;left:0;top:0;pointer-events:auto;width:26px;height:26px;text-align:center;font:bold 14px/22px Arial;color:white;background:#00715f;border:2px solid white;box-shadow:0 2px 6px #001c2580;border-radius:8px;text-decoration:none}
+
+.exit-row em{display:block;color:#88e9d2;font:normal 13px Arial;margin-top:3px}
+.exit-row span:last-child{margin-right:auto}
+.exit-dialog small a{color:#88e9d2}

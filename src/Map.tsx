@@ -1,3 +1,5 @@
+import {addExit} from './ExitMap.tsx';
+import {exits} from './exits.ts';
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { LocateFixed } from 'lucide-react';
@@ -61,6 +63,19 @@ export function RailwayMap(props:Props) {
     fitRef.current=fit;
     fit();
   },[route,variant,variants,research]);
+
+  useEffect(()=>{
+    const map=mapRef.current!;
+    const group=L.layerGroup();
+    for(const row of exits){
+      const station=stations.find(s=>s.station.id===row[0])?.station;
+      if(station)addExit(group,row,station.nameHe);
+    }
+    const refresh=()=>{if(map.getZoom()>=16)group.addTo(map);else group.remove();};
+    map.on('zoomend',refresh);
+    refresh();
+    return ()=>{map.off('zoomend',refresh);group.remove();};
+  },[stations]);
 
   useEffect(()=>{
     const group=layers.current!;

@@ -1,3 +1,5 @@
+import {exits,facilities,googleExit} from '../exits.ts';
+import {local} from './geometry.ts';
 import * as T from 'three';
 import {database} from './geodata.ts';
 
@@ -24,6 +26,20 @@ export function nearby(places:Place[],p:T.Vector3){
 }
 
 export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
+  const pins=exits.map(([station,ref,lat,lon,,street])=>{
+    const pin=overlay.appendChild(document.createElement('a'));
+    pin.className='exit-pin';
+    pin.href=googleExit(lat,lon);
+    pin.target='_blank';
+    pin.rel='noopener';
+    pin.textContent=ref||'↗';
+    pin.title='יציאה '+ref+(street?' · ליד '+street:'')+' · '+facilities(station,ref)+' · פתיחה בגוגל מפות';
+    pin.setAttribute('aria-label',pin.title);
+    pin.hidden=true;
+    const point=local([lon,lat]);
+    point.z=2;
+    return {pin,point};
+  });
   const offsets=new Map<string,T.Vector2>();
   let top=0,right=0,bottom=0;
   let drag:{id:number;name:string;grab:T.Vector2;position:T.Vector2}|undefined;
@@ -92,6 +108,16 @@ export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
     right=w-(compact?8:80);
     bottom=h-(h>550?185:122);
     const used:{x:number;y:number;width:number}[]=[{x:w/2,y:h/2,width:55}];
+    for(const {pin,point} of pins){
+      pin.hidden=true;
+      if(point.distanceToSquared(p)>220**2)continue;
+      const v=point.clone().project(camera);
+      const x=(1+v.x)*w/2,y=(1-v.y)*h/2;
+      if(Math.abs(v.z)>1||x<16||x>right-14||y<top||y>bottom)continue;
+      pin.hidden=false;
+      pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
+      used.push({x,y,width:28});
+    }
     let count=0;
     for(const point of [...points.filter(a=>a.kind==='p'),...points.filter(a=>a.kind!=='p')]){
       if(point.name===street||point.distance<10)continue;

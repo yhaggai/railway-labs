@@ -1,3 +1,5 @@
+import {ExitMap} from '../ExitMap.tsx';
+import {exits} from '../exits.ts';
 import {useEffect,useRef,useState} from 'react';
 import {TrainFront,Sun,Sunrise,Sunset,Moon,Cloud,CloudRain,CloudFog,ArrowLeft,ArrowLeftRight,Camera,ChevronDown,Maximize,Minimize,Orbit,Pause,Play,MapPin,View,Map as MapIcon,RotateCcw} from 'lucide-react';
 import {times,conditions,type Time,type Weather} from './atmosphere.ts';
@@ -55,6 +57,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const [hd,setHd]=useState(true);
   const [immersive,setImmersive]=useState(false);
 
+  const [exitId,setExitId]=useState<number|null>(null);
   const [street,setStreet]=useState('');
 
   const demoRoutes=routes.filter(({line,route})=>
@@ -81,6 +84,8 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
     setAuto(false);
   }
   const SceneIcon=weather==='clear'?timeIcons[time]:weatherIcons[weather];
+  const [rate,setRate]=useState(1);
+  const legTime=useRef(0);
   const [moving,setMoving]=useState(!entry.paused);
   const [meters,setMeters]=useState(entry.meters??11285);
   const [variant,setVariant]=useState(entry.id);
@@ -118,7 +123,9 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
     const hash='#ride?'+params;
     if(location.hash!==hash)history.replaceState(history.state,'',hash);
   },[demo,service,stationId,auto,time,weather,preset.id]);
-  const run=demo?moving&&!finished:source==='live'||playing;
+  const exitStop=route?.stops.filter(s=>exits.some(r=>r[0]===s.station.id))
+    .sort((a,b)=>Math.abs(a.position.meters-(distance??0))-Math.abs(b.position.meters-(distance??0)))[0];
+  const run=demo?moving&&!finished&&exitId===null:source==='live'||playing;
   useEffect(()=>{
     const prev=document.body.style.overflow;document.body.style.overflow='hidden';
     const escape=(e:KeyboardEvent)=>{
@@ -130,23 +137,27 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   useEffect(()=>{
     const id=setTimeout(()=>setHint(false),6500);return ()=>clearTimeout(id);
   },[]);
+  // Measure station dwell and acceleration in simulated seconds.
+  useEffect(()=>{legTime.current=arrived?-6:0;},[route,next,arrived]);
   useEffect(()=>{
-    if(!demo||!moving||!route||!next)return;
-    const departure=performance.now()+(arrived?6000:0);
+    if(!demo||!run||!route||!next)return;
     const destination=next.position.meters;
     let last=performance.now();
     const id=window.setInterval(()=>{
-      const now=performance.now(),dt=Math.min(200,now-last)/1000;last=now;
-      if(document.hidden||now<departure)return;
+      const now=performance.now(),dt=Math.min(200,now-last)*rate/1000;last=now;
+      if(document.hidden)return;
+      legTime.current+=dt;
+      const elapsed=legTime.current;
+      if(elapsed<=0)return;
       setMeters(m=>{
         const left=destination-m;
         if(left<.1)return destination;
-        const speed=Math.min(14,1+(now-departure)/800,Math.sqrt(2.4*left));
-        return Math.min(destination,m+speed*dt);
+        const speed=Math.min(14,1+elapsed*1.25,Math.sqrt(2.4*left));
+        return Math.min(destination,m+speed*Math.min(dt,elapsed));
       });
     },50);
     return ()=>clearInterval(id);
-  },[demo,moving,route,next,arrived]);
+  },[demo,run,route,next,rate]);
   const mode=source==='live'?'מעקב חי':'הקלטה';
   const station=arrived??(demo?next?.station.nameHe??'סוף המסלול':current.nextStation??'ממתין לזיהוי');
   const segment=next&&previous&&distance!==null?(distance-previous.position.meters)/(next.position.meters-previous.position.meters):null;
@@ -177,7 +188,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   }
   const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['train','מבט מקרוב על הרכבת',TrainFront],['side','מהצד',View],['aerial','מבט על',MapIcon]];
   return <div className={immersive&&ready?"ride immersive":"ride"} dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
-    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,demo,hd,turn,range,time,weather}} preset={preset}/>:
+    {ready?<Viewport locate={setStreet} target={{route,meters:distance,playing:run,rate:demo?rate:1,demo,hd,turn,range,time,weather}} preset={preset}/>:
       <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
     {ready&&<button className="ride-expand" onClick={()=>setImmersive(!immersive)}
       aria-label={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'} title={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'}>
@@ -218,6 +229,8 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
         </div>
       </div>
     </>}
+    {ready&&!immersive&&exitStop&&<button className="ride-exits" onClick={()=>setExitId(exitStop.station.id)}><MapPin size={15}/>יציאות</button>}
+    {exitId!==null&&route&&<ExitMap key={service?.id} stops={route.stops} initial={route.stops.some(s=>s.station.id===exitId)?exitId:exitStop!.station.id} close={()=>setExitId(null)}/>}
     <div className="ride-top">
       <div className="ride-modes">
         <button aria-pressed={!demo} onClick={()=>{if(demo)setStreet('');enableLive();setDemo(false);history.replaceState(history.state,'','#follow');}}><i/>{mode}</button>
@@ -275,6 +288,10 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
           <div className="ride-readout">
             <b dir="ltr">{percent}</b><small>{readout}</small>
           </div>
+          {demo&&<select className="ride-speed" dir="ltr" aria-label="מהירות ההדגמה" title="מהירות ההדגמה"
+            value={rate} onChange={e=>setRate(Number(e.target.value))}>
+            {[0.5,1,1.5,2,4,8].map(value=><option key={value} value={value}>{value}×</option>)}
+          </select>}
           {(demo||source==='replay')&&<button aria-label={playback} title={playback} onClick={togglePlayback}>
             {run?<Pause size={19}/>:<Play size={19}/>}
           </button>}
