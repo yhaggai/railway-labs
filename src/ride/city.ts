@@ -1,3 +1,4 @@
+import {stringsBridge} from './stringsBridge.ts';
 import {stadium,inStadium} from './stadium.ts';
 import {railStations,entrances} from './railStations.ts';
 import type {Stop} from '../routes.ts';
@@ -12,7 +13,9 @@ import {Batch} from './models.ts';
 import type {Place} from './places.ts';
 import {kind,type City} from './geodata.ts';
 import {detail,furniture,openGround} from './streetDetails.ts';
-import {ground,distantGround} from './ground.ts';
+import {stairs,streetAccess} from './beilinson.ts';
+import {openRamps,underpass} from './underpass.ts';
+import {ground,distantGround,extent} from './ground.ts';
 import {buildings,skyline} from './architecture.ts';
 
 // Three intersecting leaf clusters, with a dappled canopy visible from above.
@@ -89,7 +92,16 @@ export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3,r
   const far=city.features.filter(f=>f.center.distanceTo(origin)<drawRadius+f.radius);
   const features=far.filter(f=>f.center.distanceTo(origin)<455+f.radius);
   const floor=ground(features,city.textures,origin,city.details);
-  group.add(floor.mesh,distantGround(far,origin,drawRadius));
+  const distantFloor=distantGround(far,origin,drawRadius);
+  const ramps=Number.isFinite(rail.station)&&rail.at(rail.atEast(110)).distanceTo(focus)<690;
+  if(ramps)underpass(group,rail);
+  const access=stairs.every(({start})=>Math.hypot(start.x-origin.x,start.y-origin.y)<extent/2-30);
+  const walk=access?streetAccess(group):undefined;
+  if(ramps||access){
+    openRamps(floor.mesh,extent,ramps?rail:undefined,access);
+    openRamps(distantFloor,2*drawRadius,ramps?rail:undefined,access);
+  }
+  group.add(floor.mesh,distantFloor);
   floor.texture.addEventListener('dispose',()=>floor.blocks.dispose());
   const nearby=[],distant=[];
   for(const feature of far){
@@ -107,6 +119,7 @@ export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3,r
   // Deck, parapets and supports for the mapped pedestrian bridges.
   for(const f of features){
     if(f.kind!==kind.bridge||f.size>=3)continue;
+    if(stringsBridge(group,props,f))continue;
     for(let i=1;i<f.points.length;i++){
       const a=f.points[i-1],b=f.points[i],len=a.distanceTo(b);
       const angle=Math.atan2(b.y-a.y,b.x-a.x);
@@ -235,5 +248,5 @@ export function streets(group:T.Group,city:City,places:Place[],focus:T.Vector3,r
     }
     vehicles.instanceMatrix.needsUpdate=true;
   }
-  return {animate,blocks:floor.blocks,ground:floor.texture,origin};
+  return {animate,walk,blocks:floor.blocks,ground:floor.texture,origin};
 }

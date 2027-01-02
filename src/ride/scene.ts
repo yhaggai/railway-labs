@@ -1,10 +1,12 @@
 import {networkMap,mapStart,mapFull,maxZoomOut} from './network.ts';
 import type {CandidateRoute} from '../tracking.ts';
-import {stationViews,type StationView} from './railStations.ts';
+import {appendFacilityIcons} from '../exitIcons.ts';
+import {facilities} from '../exits.ts';
+import {entrances,stationViews,type StationView} from './railStations.ts';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Route } from '../routes.ts';
-import { railway } from './geometry.ts';
+import { passage,railway } from './geometry.ts';
 import { disposeGroup } from './models.ts';
 import { loadPlaces, labels, routeOverlay } from './places.ts';
 import { streets } from './city.ts';
@@ -15,7 +17,7 @@ import {clearPitch} from './sightline.ts';
 import { loadCity,type City,type Feature,kind } from './geodata.ts';
 
 export type View=StationView|'train'|'chase'|'side'|'aerial';
-export type RideTarget={network:CandidateRoute[];route:Route;meters:number;playing:boolean;rate:number;showCars:boolean;demo:boolean;hd:boolean;turn:number;range:number;time:Time;weather:Weather};
+export type RideTarget={showWalk:boolean;openExits:(id:number)=>void;network:CandidateRoute[];route:Route;meters:number;playing:boolean;rate:number;showCars:boolean;demo:boolean;hd:boolean;turn:number;range:number;time:Time;weather:Weather};
 const tau=Math.PI*2;
 const angleDelta=(x:number)=>Math.atan2(Math.sin(x),Math.cos(x));
 
@@ -32,14 +34,28 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
   let flight:{from:number;to:number;elapsed:number}|undefined;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   const stationLabels=Object.entries(stationViews).map(([key,site])=>{
-    const tag=overlay.appendChild(document.createElement('div'));
+    const exit=entrances.find(e=>e.key===key);
+    const isPassage=exit?.station===36322;
+    const tag=overlay.appendChild(document.createElement(isPassage?'button':'div'));
     tag.className='rail-station-label';
     tag.hidden=true;
     const operator=document.createElement('small');
-    const lightRail=key==='arlo'||key.startsWith('exit-');
+    if(isPassage){
+      tag.onclick=()=>get().openExits(36322);
+      tag.title='פתיחת מפת היציאות ומסלול ההליכה';
+    }
+    const lightRail=!!exit;
     if(!site.venue&&!lightRail)tag.classList.add('israel-railways');
     operator.textContent=site.venue??(lightRail?'דנקל · הקו האדום':'רכבת ישראל');
+    if(isPassage)operator.textContent=exit.ref==='צפון'?'לקניון הגדול':exit.ref==='דרום'?'לבית החולים':'לתחנות האוטובוס';
     tag.append(operator,site.title);
+    if(exit){
+      appendFacilityIcons(tag,exit.station,exit.ref);
+      const description=document.createElement('small');
+      description.textContent=facilities(exit.station,exit.ref);
+      description.className='access-description';
+      tag.append(description);
+    }
     const point=new T.Vector3().fromArray(site.at);
     if(key==='savidor')point.set(-258,9276,11);
     if(key==='shalom')point.set(-646,8146,18);
@@ -47,7 +63,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     if(key==='stadium')point.set(6070,11597,30);
     if(key==='bloomfield')point.set(-3570,5784,42);
     if(key==='segula')point.set(9560,12422,10);
-    if(lightRail)point.z=7;
+    if(lightRail)point.z=isPassage?3:7;
     return {site,point,tag,lightRail};
   });
   const annotate=labels(overlay,onLocation),drawRoute=routeOverlay(overlay);
@@ -81,7 +97,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
   let range=get().range;
   loadPlaces(abort.signal).then(data=>{places=data;built=Infinity;}).catch(()=>{if(!abort.signal.aborted)onCityError();});
   let data:City|undefined;
-  let built=Infinity,route=get().route,rail=railway(route.track),meters=get().meters;
+  let built=Infinity,route=get().route,rail=railway(route.track,route.stops),meters=get().meters;
   let oldAngle=rail.pose(meters,15).angle,view:View='chase';
   loadCity(abort.signal).then(result=>{
     if(abort.signal.aborted){result.dispose();return;}
@@ -184,21 +200,24 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     if(target.route!==route){
       first=true;
       lineOrigin=Infinity;
-      route=target.route;rail=railway(route.track);
+      route=target.route;rail=railway(route.track,route.stops);
       // The new direction may put the platform on the opposite side.
       built=Infinity;
       dirty=true;
       meters=target.meters;
     }
-    const delta=target.meters-meters;
+    const destination=rail.trainPosition(target.meters);
+    const delta=destination-meters;
     // Seek and localization corrections must not drive backwards through a city.
     if(Math.abs(delta)>150)first=true;
-    if(!target.playing||first||Math.abs(delta)<.002)meters=target.meters;
+    if(!target.playing||first||Math.abs(delta)<.002)meters=destination;
     else meters+=delta*(1-Math.exp(-dt*(target.demo?18:4)));
     const {p,angle:routeAngle}=rail.pose(meters,48);
     if(visit)p.fromArray(visit.at);
     const surface=!!visit||!rail.underground(meters);
-    const close=view==='train' && surface && !rail.underground(meters+31);
+    const east=rail.eastOfStation(meters);
+    const outside=Math.max(passage.west-east,east-passage.east,0);
+    const close=view==='train' && (outside<31||surface && !rail.underground(meters+31));
     const angle=close?rail.pose(meters+31,12).angle:routeAngle;
     if(range!==target.range || Math.abs(lineOrigin-meters)>patchStep){
       disposeGroup(infrastructure);
@@ -288,6 +307,10 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
       if(!ready){ready=true;onReady();}
       return;
     }
+    if(patch?.walk&&patch.walk.visible!==target.showWalk){
+      patch.walk.visible=target.showWalk;
+      dirty=true;
+    }
     if(patch&&(target.playing||dirty)){
       if(target.playing)trafficTime+=dt*target.rate;
       patch.animate(trafficTime,showCars);
@@ -305,12 +328,28 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
     const elevation=T.MathUtils.lerp(pitch,Math.PI/2-.001,lift);
     lens.position.set(Math.cos(heading)*Math.cos(elevation),Math.sin(heading)*Math.cos(elevation),
       Math.sin(elevation)).multiplyScalar(radius).add(focus);
-    lens.lookAt(focus);
+    // Keep orbit controls above ground. Move only the rendered camera into
+    // the cutting, with both eye and aim following their own part of the grade.
+    const follow=!manual&&(view==='chase'||close);
+    const blend=follow?1-T.MathUtils.smoothstep(outside,48,close?104:160):0;
+    const aim=focus.clone();
+    if(blend>0){
+      const rear=meters-44;
+      const lift=6*(1-T.MathUtils.smoothstep(rail.depth(rear),0,passage.stationDepth));
+      const eye=close?rail.onTrack(meters+45,2.55,-1.8):rail.onTrack(rear,4.75+lift,-1.9);
+      const look=close?rail.onTrack(meters+30,2,1.1):rail.onTrack(meters-23,2.6,1.4);
+      lens.position.lerp(eye,blend);
+      aim.lerp(look,blend);
+    }
+    lens.lookAt(aim);
+    const inside=blend>0&&rail.underground(meters+(close?45:-44));
+    rain.visible=weather==='rain'&&!inside;
     // Local +Y is north. The horizontal vector points from focus to lens.
-    onBearing(bearing);
+    onBearing(blend>0?Math.atan2(lens.position.x-aim.x,aim.y-lens.position.y):bearing);
     lens.updateMatrixWorld();
-    overlay.classList.toggle('surface-ride',surface);
-    overlay.classList.toggle('close-ride',close);
+    const following=blend>.65;
+    overlay.classList.toggle('surface-ride',surface||following);
+    overlay.classList.toggle('close-ride',close||following);
     overlay.classList.toggle('rail-tour',!!visit);
     for(const {point,tag,site,lightRail} of stationLabels){
       if((visit&&visit!==site)||(!visit&&lightRail)){tag.hidden=true;continue;}
@@ -323,7 +362,7 @@ export function startRide(canvas:HTMLCanvasElement,overlay:HTMLDivElement,get:()
         tag.style.transform='translate('+left+'px,'+Math.max(134,y-15)+'px) translate(-50%,-100%)';
       }
     }
-    if(!visit&&!close)drawRoute(rail.at,meters,route.track.length,lens,radius,surface);
+    if(!visit&&!close&&!following)drawRoute(rail.at,meters,route.track.length,lens,radius,surface);
     if(!visit)annotate(places,p,lens);
     renderer.render(scene,lens);
     if(data&&!ready){ready=true;onReady();}

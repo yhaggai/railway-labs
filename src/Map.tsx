@@ -1,5 +1,5 @@
-import {addExit} from './ExitMap.tsx';
-import {exits} from './exits.ts';
+import {addStationBuildings,addExit,layoutExits} from './ExitMap.tsx';
+import {beilinsonLandmarks,exits} from './exits.ts';
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { LocateFixed } from 'lucide-react';
@@ -67,11 +67,23 @@ export function RailwayMap(props:Props) {
   useEffect(()=>{
     const map=mapRef.current!;
     const group=L.layerGroup();
+    if(stations.some(s=>s.station.id===36322)){
+      addStationBuildings(group);
+      for(const {name,lat,lon} of beilinsonLandmarks.slice(1)){
+        L.tooltip({permanent:true,direction:'center',className:'destination-tag'})
+          .setLatLng([lat,lon]).setContent(name).addTo(group);
+      }
+    }
+    const markers:L.Marker[]=[];
     for(const row of exits){
       const station=stations.find(s=>s.station.id===row[0])?.station;
-      if(station)addExit(group,row);
+      if(station)markers.push(addExit(group,row));
     }
-    const refresh=()=>{if(map.getZoom()>=16)group.addTo(map);else group.remove();};
+    const refresh=()=>{
+      if(map.getZoom()<16){group.remove();return;}
+      group.addTo(map);
+      layoutExits(map,markers);
+    };
     map.on('zoomend',refresh);
     refresh();
     return ()=>{map.off('zoomend',refresh);group.remove();};

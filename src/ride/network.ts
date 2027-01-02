@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {railway} from './geometry.ts';
+import {beilinsonLandmarks,stationBuildings} from '../exits.ts';
+import {local,railway} from './geometry.ts';
 import {kind,type City} from './geodata.ts';
 import type {CandidateRoute} from '../tracking.ts';
 
@@ -10,7 +11,7 @@ export function networkGeometry(services:CandidateRoute[]){
   const bounds=new T.Box3();
   const lines=['1','3'].map(id=>{
     const {route}=services.find(s=>s.line===id)!;
-    const rail=railway(route.track);
+    const rail=railway(route.track,route.stops);
     const points=[];
     const end=route.stops.at(-1)!.position.meters;
     for(let m=route.stops[0].position.meters;m<end+25;m+=25){
@@ -76,9 +77,10 @@ export function networkMap(canvas:HTMLCanvasElement,services:CandidateRoute[],in
     if(!hit)return;
     if(tooltip.textContent!==hit.name)tooltip.textContent=hit.name;
     tooltip.style.left=T.MathUtils.clamp(hit.x,95,input.clientWidth-95)+'px';
-    tooltip.style.top=(hit.y<58?hit.y+54:hit.y-16)+'px';
+    const below=hit.y<58 || (hit.label && hit.label.y<hit.y && hit.y+54<input.clientHeight);
+    tooltip.style.top=(below?hit.y+54:hit.y-16)+'px';
     tooltip.style.setProperty('--dx',(hit.x-parseFloat(tooltip.style.left))+'px');
-    tooltip.classList.toggle('below',hit.y<58);
+    tooltip.classList.toggle('below',!!below);
   }
   function clear(){
     pointer=press=undefined;
@@ -201,7 +203,9 @@ export function networkMap(canvas:HTMLCanvasElement,services:CandidateRoute[],in
         if(!stop.terminal&&scale<.045)continue;
         const badge=stop.terminal?34:0;
         const width=ctx.measureText(stop.name).width+badge;
-        const tx=T.MathUtils.clamp(a,width/2+6,w-width/2-6);
+        // Keep Elifelet's badge clear of the shared track heading northeast.
+        const anchor=stop.terminal&&stop.line==='3'&&stop.p.y<center.y?a-width/2+8:a;
+        const tx=T.MathUtils.clamp(anchor,width/2+6,w-width/2-6);
         let ty=b+(stop.p.y>center.y?-20:20);
         const overlaps=()=>labels.some(l=>Math.abs(l.x-tx)<(l.width+width)/2+10&&Math.abs(l.y-ty)<22);
         if(overlaps()){
@@ -219,6 +223,31 @@ export function networkMap(canvas:HTMLCanvasElement,services:CandidateRoute[],in
         }
         ctx.fillStyle='white';ctx.strokeStyle='#122538';ctx.lineWidth=5;
         ctx.strokeText(stop.name,tx+badge/2,ty);ctx.fillText(stop.name,tx+badge/2,ty);
+      }
+      if(scale>.26){
+        for(const {outline,color} of stationBuildings){
+          ctx.beginPath();
+          for(const [lat,lon] of outline){
+            const point=local([lon,lat]);
+            ctx.lineTo(x+point.x*scale,y-point.y*scale);
+          }
+          ctx.closePath();
+          ctx.fillStyle=color;
+          ctx.fill();
+          ctx.strokeStyle='#c9ebff';
+          ctx.lineWidth=1.5;
+          ctx.stroke();
+        }
+        for(const {name,lat,lon} of beilinsonLandmarks.slice(1)){
+          const point=local([lon,lat]);
+          const tx=x+point.x*scale,ty=y-point.y*scale;
+          if(labels.some(l=>Math.abs(l.y-ty)<22&&Math.abs(l.x-tx)<l.width/2+65))continue;
+          ctx.strokeStyle='#122538';
+          ctx.lineWidth=4;
+          ctx.strokeText(name,tx,ty);
+          ctx.fillStyle='white';
+          ctx.fillText(name,tx,ty);
+        }
       }
       if(pointer)hover();
     }

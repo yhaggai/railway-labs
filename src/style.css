@@ -11,4 +11,36 @@
 @media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr) 260px}.workspace{padding:23px 15px}.station-text{display:grid;gap:2px}}
 @media(max-width:650px){.topbar{height:55px;padding:0 12px}.phase{display:none}.workspace{padding:18px 12px}.layout{display:flex;flex-direction:column}.map-head{padding:7px 9px}.map-title,.switches,.switches label{font-size:11px}.switches{gap:8px}.leaflet-map{height:390px}.side{max-height:440px}.source-button{padding:7px;font-size:11px}.intro{align-items:start}.intro p{font-size:12px}.view-meta{display:none}.legend{gap:9px;padding:7px 9px}.station-text{display:flex}.position-caption{font-size:10px}}
 .leaflet-marker-icon.rail-exit,.exit-row b{background:#00715f;color:white;border:2px solid white;box-sizing:border-box;border-radius:8px;text-align:center;font:bold 14px/22px Arial;box-shadow:0 1px 5px #001c2580}
-.leaflet-tooltip.exit-hint{white-space:pre-line;direction:rtl;text-align:right;font:14px/1.45 Arial;max-width:min(215px,38vw);padding:8px 10px;border-radius:10px}
+.leaflet-tooltip.exit-hint{white-space:pre-line;direction:rtl;text-align:right;font:14px/1.45 Arial;width:max-content;max-width:min(215px,48vw);padding:8px 10px;border-radius:10px}
+.leaflet-tooltip.exit-hint::before{top:calc(50% + var(--arrow-offset,0px))}
+.access-icon{display:block;width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.exit-symbols{display:flex;align-items:center;justify-content:center;direction:rtl;gap:3px}
+.exit-symbols .stairs,.access-chip.stairs{color:#ffda8a}
+.exit-symbols .escalator,.access-chip.escalator{color:#80efdb}
+.exit-symbols .lift,.access-chip.lift{color:#a5d6ff}
+:where(.rail-exit>div,.exit-pin)>.exit-symbols{
+  position:absolute;top:26px;left:50%;transform:translateX(-50%);
+  background:#102638;border:1px solid white;border-radius:8px;padding:3px 5px;
+  box-shadow:0 2px 5px #06182659;width:max-content
+}
+:is(.rail-exit,.exit-pin) .access-icon{width:17px;height:17px}
+.leaflet-marker-icon.rail-exit:focus-visible,.exit-pin:focus-visible{outline:3px solid #ffcf52;outline-offset:3px}
+
+.exit-symbols .access-label{display:inline-flex;align-items:center;gap:0;font-size:0;white-space:nowrap;color:white}
+.exit-card{
+  direction:rtl;text-align:right;white-space:normal;color:#c4d9e5;
+  font:13px/1.45 Arial;padding:12px 14px;border-radius:14px;
+  background:linear-gradient(145deg,#19394b,#0b2031);
+  border:1px solid #b2e5ed55;box-shadow:0 6px 20px #03121e55
+}
+.exit-card strong{display:block;color:white;font:bold 15px/1.4 Arial;margin-bottom:4px}
+.exit-card .exit-symbols{
+  border-top:1px solid #ffffff26;padding-top:9px;margin-top:9px;
+  align-items:flex-start;flex-direction:column;gap:7px
+}
+.exit-card .access-label,.rail-station-label:is(:hover,:focus-visible) .access-label{
+  font:bold 13px/18px Arial;gap:7px
+}
+.exit-card .walk{color:#80efdb}
+.leaflet-tooltip.exit-hint{background:transparent;padding:0;border:0;box-shadow:none;width:min(224px,48vw)}
+.leaflet-tooltip.exit-hint::before{display:none}

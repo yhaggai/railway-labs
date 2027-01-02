@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import type {Railway} from './geometry.ts';
+import {passage,type Railway} from './geometry.ts';
 import type {Route} from '../routes.ts';
 import type {Atmosphere} from './atmosphere.ts';
 import {paintedTrack} from './railPaint.ts';
@@ -207,6 +207,8 @@ export function tram(state:Atmosphere){
         return mix(skyTint,vec3(.03,.13,.23)*reflectionTint,smoothstep(0.,.8,ray.z));
       }
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float below=1.-smoothstep(-3.,.1,site.z);
+      outgoingLight=mix(outgoingLight,diffuseColor.rgb*vec3(.52,.53,.55),below);
       if(surfaceType>1.5){
         outgoingLight=vec3(1.,.95,.78);
       }else if(surfaceType>.5){
@@ -216,7 +218,7 @@ export function tram(state:Atmosphere){
         float grazing=pow(1.-max(dot(V,N),0.),3.);
         float cabin=step(1.319,abs(localPoint.y));
         float ceiling=smoothstep(1.45,2.62,localPoint.z);
-        vec3 interior=vec3(.90,.72,.47)*windowLight*cabin*(.08+.5*ceiling);
+        vec3 interior=vec3(.90,.72,.47)*max(windowLight,below)*cabin*(.08+.5*ceiling);
         outgoingLight=outgoingLight*.26+reflected*(.125+.39*grazing)+interior;
       }
       #include <opaque_fragment>
@@ -277,15 +279,16 @@ export function tram(state:Atmosphere){
     shadow.count=0;
     for(const {mesh,offset,flip,span} of parts){
       const position=m+offset;
-      mesh.visible=!rail.underground(position);
+      mesh.visible=rail.depth(position)>0||!rail.underground(position);
       if(!mesh.visible)continue;
-      const {p,angle}=rail.pose(position,span);
+      const {p,angle}=rail.runningPose(position,span);
       mesh.position.copy(p);
-      mesh.position.z=offset===0?.81:.16;
-      mesh.rotation.z=angle+Math.PI/2+(flip?Math.PI:0);
+      mesh.position.z=(offset===0?.81:.16)-rail.depth(position);
+      const pitch=rail.slope(position,span)*(flip?1:-1);
+      mesh.rotation.set(0,pitch,angle+Math.PI/2+(flip?Math.PI:0),'ZYX');
       if(span>1){
-        transform.makeRotationZ(mesh.rotation.z).scale(new T.Vector3(span+.32,4.15,1));
-        shadow.setMatrixAt(shadow.count++,transform.setPosition(p.x,p.y,.18));
+        transform.makeRotationFromEuler(mesh.rotation).scale(new T.Vector3(span+.32,4.15,1));
+        shadow.setMatrixAt(shadow.count++,transform.setPosition(p.x,p.y,.18-rail.depth(position)));
       }
     }
     shadow.instanceMatrix.needsUpdate=true;
@@ -298,8 +301,9 @@ export function lineFurniture(group:T.Group,rail:Railway,route:Route,m:number,
   const first=Math.max(-40,Math.floor((m-500)/4)*4);
   const last=Math.min(route.track.length+40,m+500);
   for(let d=first;d<last;d+=4){
-    if(rail.underground(d))continue;
-    const {p,angle}=rail.pose(d,4);
+    const east=rail.eastOfStation(d);
+    if((east>=passage.west+2&&east<=passage.east-2)||rail.underground(d))continue;
+    const {p,angle}=rail.runningPose(d,4);
     const a=angle+Math.PI/2;
     track.add(paintedTrack(p.x,p.y)?0xc45e50:0x928f86,p.x,p.y,.048,4.08,3.24,.09,a);
     for(const side of [-1,1]){
@@ -307,7 +311,7 @@ export function lineFurniture(group:T.Group,rail:Railway,route:Route,m:number,
       track.add(0x393934,x,y,.10,4.06,.26,.05,a);
       track.add(0xb8bbc0,x,y,.14,4.04,.103,.05,a);
     }
-    if(d%32===0){
+    if(d%32===0&&rail.lane(d+32)===0){
       const x=Math.cos(angle),y=Math.sin(angle);
       track.add(0x50585d,p.x-2.5*x,p.y-2.5*y,3.12,.12,.12,6.24,a);
       track.add(0x50585d,p.x-1.08*x,p.y-1.08*y,5.57,.09,3.0,.09,a);
@@ -318,7 +322,7 @@ export function lineFurniture(group:T.Group,rail:Railway,route:Route,m:number,
   }
   for(const stop of route.stops){
     const s=stop.position.meters;
-    if(Math.abs(s-m)>460||rail.underground(s))continue;
+    if(s===rail.station||Math.abs(s-m)>460||rail.underground(s))continue;
     for(let i=-36;i<=36;i+=4){
       const {p,angle}=rail.pose(s+i,4);
       const a=angle+Math.PI/2;

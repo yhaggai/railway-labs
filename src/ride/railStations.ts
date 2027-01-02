@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {exits,exitHint,facilities} from '../exits.ts';
+import {exits,exitHint,exitFacilities} from '../exits.ts';
+import {stairs} from './beilinson.ts';
 import {local} from './geometry.ts';
 import {Batch} from './models.ts';
 import {ways} from './railStationWays.ts';
@@ -13,13 +14,18 @@ const bearings:Record<number,number[]>={
   20717:[105,-75],20719:[85,-95],20724:[-12,168]
 };
 export const entrances=exits.map(([station,ref,lat,lon])=>{
-  const angle=bearings[station][ref?ref.charCodeAt(0)-65:0]*Math.PI/180;
+  const passage=station===36322?stairs.find(s=>s.ref===ref):undefined;
+  const angle=passage?passage.angle:bearings[station][ref?ref.charCodeAt(0)-65:0]*Math.PI/180;
   const key=station===20711&&ref==='B'?'arlo' as const:`exit-${station}${ref}` as const;
   const origin=local([lon,lat]);
   // Keep the model clear of the adjacent facade without moving the map pin.
   if(station===20709&&ref==='C')origin.y+=2;
-  const centre=new T.Vector3(0,3,2.6).applyAxisAngle(new T.Vector3(0,0,1),angle).add(origin);
-  const eye=new T.Vector3(3,-15,5).applyAxisAngle(new T.Vector3(0,0,1),angle);
+  const centre=new T.Vector3(0,passage?0:3,2.6).applyAxisAngle(new T.Vector3(0,0,1),angle).add(origin);
+  const eye=(passage?new T.Vector3(-14,-6,14):new T.Vector3(3,-15,5)).applyAxisAngle(new T.Vector3(0,0,1),angle);
+  if(passage){
+    centre.z=.25;
+    if(ref==='צפון')eye.multiplyScalar(1.65);
+  }
   const title=exitHint(station,ref).split('\n')[0];
   return {key,station,ref,angle,centre,view:{title,at:centre.toArray(),eye:eye.toArray()}};
 });
@@ -126,11 +132,11 @@ function entrance(parent:T.Group,entry:typeof entrances[number]){
   parent.add(group);
   group.position.set(centre.x,centre.y,0);
   group.rotation.z=angle;
-  const equipment=facilities(station,letter);
+  const equipment=exitFacilities(station,letter);
   const wing=station===20711||station===20705||station===20707;
   const narrow=station===20715&&letter==='B';
   group.scale.set(narrow?.5:wing?1:.78,narrow?.65:1,1);
-  if(equipment.includes('מעלית')){
+  if(equipment.includes('lift')||station===20701){
     b.add(0x446574,5.6,4,2.1,3.1,3.5,4.2);
     b.add(ivory,5.6,4,4.3,3.4,3.8,.23);
     for(const d of [-1,1])b.add(0xabbabd,5.6+d*.44,2.22,1.35,.84,.1,2.5);
@@ -172,7 +178,7 @@ function entrance(parent:T.Group,entry:typeof entrances[number]){
   b.add(ivory,x-4,y-5,2.4,1.15,.54,4.8);
   b.add(blue,x-4,y-5.29,3.6,1.1,.08,1.4);
   sign(group,letter||'דנקל','DANKAL',x-4,y-5.35,3.7,1.08,0);
-  if(equipment.includes('דרגנוע')){
+  if(equipment.includes('escalator')){
     for(const d of [-2.45,2.45]){
       for(let j=0;j<24;j++)b.add(0x48545d,d,-3.9+j*.26,.32,1.84,.22,.08);
       for(const offset of [-.94,.94])b.add(0x171e24,d+offset,-.85,1.19,.11,6.55,.14);
@@ -188,6 +194,7 @@ export function railStations(group:T.Group,origin:T.Vector2){
   const b=new Batch();
   const near=(x:number,y:number)=>Math.hypot(x-origin.x,y-origin.y)<720;
   for(const entry of entrances){
+    if(entry.station===36322)continue;
     if(Math.hypot(origin.x-entry.centre.x,origin.y-entry.centre.y)<455)entrance(group,entry);
   }
   for(const [key,path] of Object.entries(ways)){

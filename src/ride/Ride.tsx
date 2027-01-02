@@ -66,6 +66,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   const [hd,setHd]=useState(true);
   const [immersive,setImmersive]=useState(false);
 
+  const [showWalk,setShowWalk]=useState(false);
   const [exitId,setExitId]=useState<number|null>(null);
   const [street,setStreet]=useState('');
 
@@ -210,7 +211,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
   }
   const presets:[Preset,string,typeof View][]=[['chase','מבט קדימה',Camera],['train','מבט מקרוב על הרכבת',TrainFront],['side','מהצד',View],['aerial','מבט על',MapIcon]];
   return <div className={immersive&&ready?"ride immersive":"ride"} dir="rtl" role="dialog" aria-modal="true" aria-label="העיר שמעליי">
-    {ready?<Viewport navigate={navigate} follow={()=>setPreset({id:'train'})} locate={setStreet} target={{network:demoRoutes,route,meters:distance,playing:run,rate:demo?rate:1,showCars,demo,hd,turn,range,time,weather}} preset={preset}/>:
+    {ready?<Viewport navigate={navigate} follow={()=>setPreset({id:'train'})} locate={setStreet} target={{showWalk,openExits:setExitId,network:demoRoutes,route,meters:distance,playing:run,rate:demo?rate:1,showCars,demo,hd,turn,range,time,weather}} preset={preset}/>:
       <div className="ride-empty"><MapPin size={42}/><h2>{source==='replay'&&!count?'יש לטעון הקלטה במסך הראשי':'ממתין לזיהוי נסיעה'}</h2><p>כשהמיקום והכיוון יזוהו, נציג את העיר שמעל המסלול.</p><button onClick={()=>setDemo(true)}>נסיעת הדגמה</button></div>}
     {ready&&<button className="ride-expand" onClick={()=>setImmersive(!immersive)}
       aria-label={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'} title={immersive?'הצגת פרטי הנסיעה':'תצוגת עיר נקייה'}>
@@ -256,7 +257,7 @@ export default function Ride({routes,current,source,initialDemo,enableLive,close
       </div>
     </>}
     {ready&&!visit&&!immersive&&exitStop&&<button className="ride-exits" onClick={()=>setExitId(exitStop.station.id)}><MapPin size={15}/>יציאות</button>}
-    {exitId!==null&&route&&<ExitMap key={service?.id} stops={route.stops} initial={route.stops.some(s=>s.station.id===exitId)?exitId:exitStop!.station.id} close={()=>setExitId(null)}
+    {exitId!==null&&route&&<ExitMap showWalk={showWalk} toggleWalk={()=>setShowWalk(value=>!value)} key={service?.id} stops={route.stops} initial={route.stops.some(s=>s.station.id===exitId)?exitId:exitStop!.station.id} close={()=>setExitId(null)}
       tour={demo?(id,ref)=>{
         const entry=entrances.find(e=>e.station===id&&e.ref===ref);
         if(entry){

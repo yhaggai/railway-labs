@@ -1,4 +1,5 @@
-import {exits,exitHint,googleExit} from '../exits.ts';
+import {exitCard,appendFacilityIcons,arrangeExitIcons,type ExitPin} from '../exitIcons.ts';
+import {beilinsonLandmarks,exits,exitHint,googleExit} from '../exits.ts';
 import {local} from './geometry.ts';
 import * as T from 'three';
 import {database} from './geodata.ts';
@@ -22,19 +23,25 @@ export function nearby(places:Place[],p:T.Vector3){
       save(a+dx*t,b+dy*t);
     }
   }
+  for(const {name,lat,lon} of beilinsonLandmarks){
+    const {x,y}=local([lon,lat]);
+    const distance=Math.hypot(x-p.x,y-p.y);
+    if(distance<440)byName.set(name,{name,kind:'p',x,y,distance});
+  }
   return [...byName.values()].sort((a,b)=>a.distance-b.distance);
 }
 
 export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
   const pins=exits.map(([station,ref,lat,lon])=>{
     const pin=overlay.appendChild(document.createElement('a'));
-    pin.className='exit-pin';
+    pin.className=station===36322?'exit-pin direction-pin':'exit-pin';
     pin.href=googleExit(lat,lon);
     pin.target='_blank';
     pin.rel='noopener';
     pin.textContent=ref||'↗';
+    appendFacilityIcons(pin,station,ref);
     const hint=exitHint(station,ref);
-    pin.dataset.hint=hint;
+    pin.append(exitCard(station,ref));
     pin.setAttribute('aria-label',hint+' · פתיחה בגוגל מפות');
     pin.hidden=true;
     const point=local([lon,lat]);
@@ -109,6 +116,7 @@ export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
     right=w-(compact?8:80);
     bottom=h-(h>550?185:122);
     const used:{x:number;y:number;width:number}[]=[{x:w/2,y:h/2,width:55}];
+    const visiblePins:ExitPin[]=[];
     for(const {pin,point} of pins){
       pin.hidden=true;
       if(point.distanceToSquared(p)>220**2)continue;
@@ -119,8 +127,10 @@ export function labels(overlay:HTMLDivElement,onLocation:(name:string)=>void){
       pin.style.setProperty('--hint-shift',String(T.MathUtils.clamp(x,132,w-132)-x)+'px');
       pin.classList.toggle('hint-below',y<200);
       pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
-      used.push({x,y,width:28});
+      visiblePins.push({pin,x,y});
+      used.push({x,y,width:68});
     }
+    arrangeExitIcons(visiblePins);
     let count=0;
     for(const point of [...points.filter(a=>a.kind==='p'),...points.filter(a=>a.kind!=='p')]){
       if(point.name===street||point.distance<10)continue;

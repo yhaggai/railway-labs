@@ -1,4 +1,5 @@
-import {Vector2,Vector3} from 'three';
+import {Mesh,Raycaster,Vector2,Vector3} from 'three';
+import {openRamps} from '../src/ride/underpass.ts';
 import {clearPitch} from '../src/ride/sightline.ts';
 import {kind,scenery} from '../src/ride/geodata.ts';
 import test from 'node:test';
@@ -23,6 +24,41 @@ test('3D follows measured chainage on every service, including bends and termina
       assert.ok(rail.at(m-13).distanceTo(rail.at(m+13))>22);
     }
   }
+});
+test('Beilinson has two open tracks and a separate covered crossing east of the platforms',()=>{
+  const services=routes.filter(({route})=>route.stops.some(s=>s.station.id===36322));
+  assert.ok(services.length>=2);
+  const lanes=new Set<number>();
+  for(const {route} of services){
+    const rail=railway(route.track,route.stops);
+    const station=rail.station;
+    const ground=new Mesh();
+    ground.position.copy(rail.at(station));
+    openRamps(ground,840,rail,true);
+    ground.updateMatrixWorld();
+    const hasRoad=(east:number,side=0)=>{
+      const ray=new Raycaster(rail.onTrack(rail.atEast(east),12,side),new Vector3(0,0,-1));
+      return ray.intersectObject(ground).length>0;
+    };
+    const stop=rail.trainPosition(station);
+    lanes.add(Math.sign(rail.runningPose(stop,8).p.y-rail.at(stop).y));
+    assert.equal(rail.eastOfStation(stop),-12);
+    assert.equal(rail.slope(stop),0);
+    assert.ok(rail.depth(stop)>0);
+    assert.ok(!rail.underground(stop));
+    for(const side of [-2.7,2.7]){
+      for(const east of [-135,-45,0,25,78,290,360])assert.ok(!hasRoad(east,side));
+      for(const east of [-180,90,170,255,395])assert.ok(hasRoad(east,side));
+    }
+    assert.ok(hasRoad(0,9));
+    assert.ok(rail.at(rail.atEast(90)).x>rail.at(station).x);
+    assert.ok(rail.underground(rail.atEast(90)));
+    assert.ok(!rail.underground(rail.atEast(270)));
+    assert.ok(rail.depth(rail.atEast(170))>rail.depth(stop));
+    assert.equal(rail.depth(rail.atEast(-165)),0);
+    assert.equal(rail.depth(rail.atEast(385)),0);
+  }
+  assert.equal(lanes.size,2);
 });
 test('3D uses station-specific surface and underground geometry',()=>{
   const {route}=routes[2];
